@@ -1,0 +1,201 @@
+---
+title: "Closing the side doors: my apps now come home over WireGuard"
+description: "Five of my apps had open routes through Cloudflare because their phone apps can't do a browser login. Six weeks of logs convinced me to take them off the internet and use the VPN on my router instead."
+date: 2026-11-26
+image: thumb.svg
+pillar: homelab
+toc: true
+---
+
+Two weeks ago I wrote about [how I let the internet into my homelab](/homelab/securing-the-homelab/) without opening a port. Almost everything sat behind a Cloudflare Access login. The exceptions were apps whose phone clients can't get past a login page, and I listed them as a known weak spot to tighten later.
+
+I've now closed them. Five apps no longer have any route in from the internet: Home Assistant, Jellyfin, Immich, Paperless and TimeTagger. I reach them over a WireGuard VPN instead, from their phone apps and from a browser alike.
+
+This post covers why those exceptions existed, what six weeks of logs showed about them, the options I weighed, and what the VPN costs me day to day.
+
+## Why the side doors existed {#why}
+
+Cloudflare Access stops a request at Cloudflare's edge and sends the visitor to a login page. Once you've logged in, Cloudflare sets a cookie, and requests that carry the cookie go through to the app.
+
+That works in a browser. It doesn't work for an app that talks to its server in the background. When the Home Assistant app sends my phone's location home, or the Jellyfin app on my tablet asks for the next episode while I'm away, it expects an answer from the server. What it gets is a redirect to a login page it has no way to show, so it reports the server as unreachable.
+
+So for those apps I had added a **Bypass** rule. For a Bypass hostname, Cloudflare checks nothing and passes every request down the tunnel. The app's own login is the only gate.
+
+There were five of these, not two. My earlier post named Home Assistant and Jellyfin and put photos and documents behind the login. That was true in a browser, but the phone apps for Immich and Paperless have the same problem, and both had Bypass rules too. So did TimeTagger, my time tracker. I should have said so.
+
+## What came through them {#logs}
+
+My reverse proxy, nginx-proxy-manager (NPM), logs every request along with the address it came from. Anything handed over by the `cloudflared` container arrived from the internet. My logs go back to 14 October, which gave me six weeks to look at.
+
+I filtered the requests to the five Bypass hostnames for paths that only make sense on someone else's server. These are what automated scanners try on every site they find:
+
+| What they asked for | Requests |
+|---|---:|
+| `.env` files (`/.env`, `/.env.production`, `/.env.backup`, …) | 5,022 |
+| WordPress paths (`/wp-content/plugins/…`, `/wp-json/…`) | 2,203 |
+| Git metadata (`/.git/config`) | 625 |
+| AWS credential files (`…/.aws/credentials`) | 376 |
+| **All scanner-style requests**, including PHP pages, admin panels and `/cgi-bin` | **15,188** |
+
+Those requests tried 2,138 different paths and came in on 38 of the 43 days. None of those paths has ever existed on any of the five apps. Paperless, which holds my scanned paperwork, got 4,216 of them on its own. TimeTagger got none: no scanner seems to have found it.
+
+As far as I can tell, none of them got anything. About half got a "not found". Almost all of the rest ended on a page that looks worse in the log than it is. Paperless sent them to its login page, and Immich and Home Assistant answer any address they don't recognise with their own front page. The scanner looking for my AWS keys received the same few kilobytes of HTML as someone opening the homepage.
+
+That was the expected result, and it isn't the point. The point is that **every one of those requests reached my house**. With a Bypass rule, Cloudflare is just a pipe. The scanners went past the edge, down the tunnel and through the proxy to the app, and from there it was up to each app's own code.
+
+For comparison, sixteen other hostnames sit behind the Access login. Over the same six weeks they received two requests like these between them. Cloudflare turned the rest away before they reached the tunnel.
+
+Nothing here was an attack on *me*. These are bots sweeping the whole internet. But a scanner that fails today comes back tomorrow with a newer list, and the day one of these apps ships a login bug, it will be on that list. I'd rather not be reachable when that happens.
+
+## The options {#options}
+
+I looked at three ways to close the gap.
+
+**Keep the Bypass, but narrow it.** Cloudflare can filter traffic before the tunnel: block countries I never visit, rate-limit the login endpoints. That was the plan in my earlier post. It cuts the noise, but the login pages stay public, and a bot running from a French server would still get through.
+
+**Give the apps a way to log in.** Cloudflare Access can accept a service token (two extra headers) or a client certificate in place of the browser login. Some apps can send one of these: Immich's app lets you add custom headers, and the Home Assistant Android app can present a client certificate. As far as I could find, Jellyfin's apps can do neither. That's a different workaround for each app, and at least one left out.
+
+**Don't put them on the internet at all.** With a VPN, the phone joins the home network wherever I am, and the apps reach the server the same way they do from the sofa. They don't need to know the VPN exists.
+
+| | Login page still public | Works for every app and client |
+|---|---|---|
+| Narrower Bypass | yes | yes |
+| Service tokens and certificates | no | no |
+| VPN | no | yes |
+
+The VPN was the only option that closed the door without breaking an app.
+
+## What I set up {#setup}
+
+My router already has a WireGuard server built in, so there was nothing new to run on the homelab box.
+
+- **One profile per device.** My phone, the tablet and the laptop each get their own WireGuard key. If one is lost, I delete that profile and the others keep working.
+- **DNS through home.** The VPN profile sends name lookups to my AdGuard server, which already points the homelab hostnames at the box. On the VPN, `hass.example.com` resolves exactly as it does at home, so the apps keep the same server address and the same certificate.
+- **Off the tunnel.** I deleted the five Bypass rules and took the apps off the tunnel completely. From the internet there's nothing left to reach: no login page, no app. I could have kept them on the tunnel behind the normal login for browser use, but one way in is easier to reason about than two.
+
+```{=html}
+<figure class="netdiag">
+<div class="scroll">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 434" role="img" aria-labelledby="sd-t sd-d" font-family="Instrument Sans, system-ui, -apple-system, Segoe UI, sans-serif">
+  <title id="sd-t">How my devices reach five apps, before and after</title>
+  <desc id="sd-d">Before: phone and tablet apps and internet scanners both reach Cloudflare's edge, where a Bypass rule checks nothing, so both travel down the tunnel to nginx-proxy-manager and on to Home Assistant, Jellyfin, Immich, Paperless and TimeTagger, whose own login is the only gate. After: my devices, apps and browser alike, connect over WireGuard on the router and reach nginx-proxy-manager directly using home DNS. The five apps are no longer on the tunnel, so scanners on the internet have nothing to reach.</desc>
+  <defs>
+    <marker id="sd-ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#6a3fc0"/></marker>
+    <marker id="sd-ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2457c5"/></marker>
+    <marker id="sd-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#b42318"/></marker>
+    <marker id="sd-ai" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5b6672"/></marker>
+  </defs>
+
+  <rect width="1000" height="434" fill="#f8fafc"/>
+
+  <!-- BEFORE -->
+  <rect x="12" y="12" width="976" height="214" rx="12" fill="#fff" stroke="#dde3ea" stroke-width="1.5"/>
+  <text x="28" y="38" font-size="12" font-weight="700" fill="#5b6672" letter-spacing="1.5">BEFORE</text>
+
+  <rect x="28" y="56" width="176" height="48" rx="8" fill="#fff" stroke="#dde3ea" stroke-width="1.5"/>
+  <text x="116" y="85" font-size="14" font-weight="700" fill="#16202b" text-anchor="middle">Phone &amp; tablet apps</text>
+  <rect x="28" y="124" width="176" height="48" rx="8" fill="#fff" stroke="#dde3ea" stroke-width="1.5"/>
+  <text x="116" y="145" font-size="14" font-weight="700" fill="#16202b" text-anchor="middle">Scanners</text>
+  <text x="116" y="162" font-size="12" fill="#5b6672" text-anchor="middle">bots, anywhere</text>
+
+  <line x1="204" y1="80" x2="246" y2="96" stroke="#6a3fc0" stroke-width="2.5" marker-end="url(#sd-ap)"/>
+  <line x1="204" y1="148" x2="246" y2="132" stroke="#b42318" stroke-width="2.5" marker-end="url(#sd-ar)"/>
+
+  <rect x="250" y="52" width="220" height="124" rx="10" fill="#f1ecfb" stroke="#6a3fc0" stroke-width="1.5"/>
+  <text x="268" y="80" font-size="15" font-weight="700" fill="#16202b">Cloudflare edge</text>
+  <rect x="264" y="96" width="192" height="30" rx="6" fill="#fff"/>
+  <text x="276" y="116" font-size="12.5" fill="#16202b"><tspan font-weight="700" fill="#6a3fc0">Bypass:</tspan> no check at all</text>
+  <text x="268" y="152" font-size="12" fill="#5b6672">both go straight through</text>
+
+  <line x1="470" y1="114" x2="596" y2="114" stroke="#6a3fc0" stroke-width="7" stroke-opacity=".18"/>
+  <line x1="470" y1="114" x2="596" y2="114" stroke="#6a3fc0" stroke-width="2.5" stroke-dasharray="8 5" marker-end="url(#sd-ap)"/>
+  <text x="533" y="104" font-size="12" fill="#6a3fc0" text-anchor="middle">tunnel</text>
+
+  <rect x="600" y="88" width="168" height="52" rx="8" fill="#fff" stroke="#16202b" stroke-width="2"/>
+  <text x="684" y="119" font-size="13.5" font-weight="700" fill="#16202b" text-anchor="middle">nginx-proxy-manager</text>
+
+  <line x1="768" y1="114" x2="812" y2="114" stroke="#5b6672" stroke-width="2" marker-end="url(#sd-ai)"/>
+
+  <rect x="816" y="44" width="160" height="140" rx="8" fill="#f8fafc" stroke="#b42318" stroke-width="1.5"/>
+  <g font-size="13.5" font-weight="600" fill="#16202b" text-anchor="middle">
+    <text x="896" y="68">Home Assistant</text>
+    <text x="896" y="87">Jellyfin</text>
+    <text x="896" y="106">Immich</text>
+    <text x="896" y="125">Paperless</text>
+    <text x="896" y="144">TimeTagger</text>
+  </g>
+  <text x="896" y="170" font-size="11.5" font-weight="700" fill="#b42318" text-anchor="middle">own login: the only gate</text>
+
+  <text x="600" y="208" font-size="12" fill="#b42318">about 15,000 scanner requests reached these apps in six weeks</text>
+
+  <!-- AFTER -->
+  <rect x="12" y="240" width="976" height="182" rx="12" fill="#fff" stroke="#dde3ea" stroke-width="1.5"/>
+  <text x="28" y="266" font-size="12" font-weight="700" fill="#5b6672" letter-spacing="1.5">AFTER</text>
+
+  <rect x="28" y="282" width="176" height="48" rx="8" fill="#fff" stroke="#dde3ea" stroke-width="1.5"/>
+  <text x="116" y="303" font-size="14" font-weight="700" fill="#16202b" text-anchor="middle">My devices</text>
+  <text x="116" y="320" font-size="12" fill="#5b6672" text-anchor="middle">apps and browser</text>
+  <rect x="28" y="352" width="176" height="48" rx="8" fill="#fff" stroke="#dde3ea" stroke-width="1.5"/>
+  <text x="116" y="373" font-size="14" font-weight="700" fill="#16202b" text-anchor="middle">Scanners</text>
+  <text x="116" y="390" font-size="12" fill="#5b6672" text-anchor="middle">bots, anywhere</text>
+
+  <line x1="204" y1="306" x2="246" y2="306" stroke="#2457c5" stroke-width="2.5" marker-end="url(#sd-ab)"/>
+  <line x1="204" y1="376" x2="246" y2="376" stroke="#b42318" stroke-width="2.5" marker-end="url(#sd-ar)"/>
+
+  <rect x="250" y="278" width="220" height="56" rx="10" fill="#e9f0fd" stroke="#2457c5" stroke-width="1.5"/>
+  <text x="268" y="302" font-size="14" font-weight="700" fill="#16202b">WireGuard on the router</text>
+  <text x="268" y="321" font-size="11.5" fill="#5b6672">one UDP port, silent to scanners</text>
+
+  <rect x="250" y="348" width="220" height="56" rx="10" fill="#fff" stroke="#5b6672" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <line x1="262" y1="362" x2="262" y2="390" stroke="#b42318" stroke-width="3"/>
+  <text x="274" y="372" font-size="14" font-weight="700" fill="#16202b">Nothing to reach</text>
+  <text x="274" y="391" font-size="11.5" fill="#b42318" font-weight="700">these apps aren't on the tunnel</text>
+
+  <line x1="470" y1="306" x2="596" y2="306" stroke="#2457c5" stroke-width="2.5" marker-end="url(#sd-ab)"/>
+  <text x="533" y="296" font-size="12" fill="#2457c5" text-anchor="middle">home DNS</text>
+
+  <rect x="600" y="280" width="168" height="52" rx="8" fill="#fff" stroke="#16202b" stroke-width="2"/>
+  <text x="684" y="311" font-size="13.5" font-weight="700" fill="#16202b" text-anchor="middle">nginx-proxy-manager</text>
+
+  <line x1="768" y1="306" x2="812" y2="306" stroke="#5b6672" stroke-width="2" marker-end="url(#sd-ai)"/>
+
+  <rect x="816" y="256" width="160" height="140" rx="8" fill="#f8fafc" stroke="#2457c5" stroke-width="1.5"/>
+  <g font-size="13.5" font-weight="600" fill="#16202b" text-anchor="middle">
+    <text x="896" y="280">Home Assistant</text>
+    <text x="896" y="299">Jellyfin</text>
+    <text x="896" y="318">Immich</text>
+    <text x="896" y="337">Paperless</text>
+    <text x="896" y="356">TimeTagger</text>
+  </g>
+  <text x="896" y="382" font-size="11.5" font-weight="700" fill="#2457c5" text-anchor="middle">home or VPN only</text>
+</svg>
+</div>
+<figcaption>Purple: the old Cloudflare path. Blue: the VPN path. Red: scanners. All five apps now work the same way: at home, or over WireGuard.</figcaption>
+</figure>
+```
+
+Two small things changed as a side effect. In NPM's logs, VPN traffic now arrives from its own address range, separate from the LAN, so it's easy to tell which requests came from my devices away from home. And Home Assistant's one-strike login ban, the one that once [banned the whole tunnel](/homelab/securing-the-homelab/#what-broke), now sees each device's own VPN address. A failed login on my phone would lock out my phone, not every remote user at once.
+
+## What it costs {#costs}
+
+The VPN isn't free. Here's what I traded.
+
+**The VPN has to be on.** The Home Assistant app sends location and sensor updates in the background, and those now only get home through the VPN. So on my phone WireGuard is set as the always-on VPN (Android calls it that; the iPhone app has an "on demand" setting for the same thing). Notifications still arrive when the VPN is off, because Home Assistant sends them out through a push service rather than waiting for the phone to connect. What stops is everything going the other way. The same goes for a browser: away from home, there's no login page to fall back on, so a borrowed computer can't reach these apps at all.
+
+**My first rule got an asterisk.** The rule in my earlier post was "nothing inbound". WireGuard needs one UDP port open on the router. It isn't forwarded to the homelab box, because the router itself is the VPN server. And WireGuard doesn't answer packets that aren't signed by a key it knows, so to a port scanner it looks closed. But the router's VPN code is now internet-facing, so router updates matter more than they did.
+
+**My home address is in every profile.** The tunnel kept my home address out of the picture. The VPN can't: each device needs to know where home is, so the address is in the configuration on every device I own.
+
+**Sharing got harder.** If someone outside the house wants to use Jellyfin, they now need a VPN profile from me. That's a bigger ask than a username and password.
+
+None of these bother me as much as an open login page did.
+
+## What's still open {#whats-next}
+
+- **The LAN and the VPN are trusted.** Anything on either skips Cloudflare Access and talks to NPM directly, the same as at home. A separate network for smart-home devices is still on my list, and the VPN could get its own, stricter rules too.
+- **A VPN key is a house key.** A lost phone with an active profile can reach every service. Deleting its profile is quick, but I have to know to do it.
+- **The router is now part of the attack surface.** It used to be plumbing. Now its VPN is a front door, and I'm relying on its maker to keep that code patched.
+
+I've updated the [security post](/homelab/securing-the-homelab/) so its map and Access table match the new setup.
+
+If you've found a neater way to keep phone apps working behind a login, I'd like to hear about it: [contact@jeffreypost.dev](mailto:contact@jeffreypost.dev).
