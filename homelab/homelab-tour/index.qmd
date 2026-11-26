@@ -116,7 +116,7 @@ A few of these have, or will get, posts of their own:
 The short version of the [security post](/homelab/securing-the-homelab/):
 
 - **No open ports.** A container called `cloudflared` opens a tunnel *out* to Cloudflare, and requests from the internet come back down it. The router forwards nothing.
-- **Logins happen before the tunnel.** Cloudflare Access puts a login in front of every app by default. The few exceptions are apps with their own phone or TV clients, which rely on their own login.
+- **Logins happen before the tunnel.** Cloudflare Access puts a login in front of every app by default. Apps with their own phone clients used to be the exception; they now come home over a VPN instead ([why](/homelab/apps-over-wireguard/)).
 - **At home, the same names resolve locally.** My DNS server points the same hostnames straight at the box, so traffic on the home network never leaves the house.
 
 Plausible is the one service strangers *need* to reach, so its tracking script and event endpoint are public, while its dashboard stays behind the login.

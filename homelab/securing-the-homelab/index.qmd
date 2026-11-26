@@ -8,6 +8,10 @@ featured: true
 toc: true
 ---
 
+::: {.callout-note appearance="simple"}
+**Update, 26 November 2026.** This post first listed two apps with Bypass rules. There were five: Home Assistant, Jellyfin, Immich, Paperless and TimeTagger. They are now off the tunnel entirely, reachable only at home or over a WireGuard VPN on my router. The map and the Access table below show the new setup. Why I changed it, and what it costs (including one UDP port on the router for the VPN), is in [Closing the side doors](/homelab/apps-over-wireguard/).
+:::
+
 I run a few dozen services at home: Home Assistant, a photo library, a document archive, a media server, and a lot of smaller tools. I want to reach most of them from my phone wherever I am, and some of them should be reachable by other people too.
 
 The easy way to do that is to forward ports 80 and 443 on the router and put a reverse proxy behind them. That works, but it means my home IP address is public, every bot on the internet can knock on that door, and the only thing between them and my data is whatever login screen each app happens to have.
@@ -39,7 +43,7 @@ Here is how a request reaches a service. The boxes with an ↗ are clickable and
 <div class="scroll">
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 700" role="img" aria-labelledby="nd-t nd-d" font-family="Instrument Sans, system-ui, -apple-system, Segoe UI, sans-serif">
   <title id="nd-t">How traffic reaches the homelab</title>
-  <desc id="nd-d">Remote visitors reach Cloudflare's edge, where Cloudflare Access applies one of three rules: most apps need a login through Authentik or an emailed PIN, the Authentik login page itself is open, and apps with their own clients such as Home Assistant and Jellyfin are open and rely on their own login. Allowed requests travel down a single outbound tunnel opened by the cloudflared container, through a router with no forwarded ports, to nginx-proxy-manager. At home, AdGuard DNS points the same hostnames at the homelab box, so LAN clients reach nginx-proxy-manager directly on ports bound to the LAN address only. nginx-proxy-manager reaches each service over that service's own Docker network, and each service's backend containers sit on a further internal-only network.</desc>
+  <desc id="nd-d">Remote visitors reach Cloudflare's edge, where Cloudflare Access applies one of three rules: most apps need a login through Authentik or an emailed PIN, the Authentik login page itself is open, and apps with phone clients such as Home Assistant, Jellyfin, photos and documents are no longer on the tunnel at all: they are reachable only at home or over a VPN. Allowed requests travel down a single outbound tunnel opened by the cloudflared container, through a router with no forwarded ports, to nginx-proxy-manager. At home, AdGuard DNS points the same hostnames at the homelab box, so LAN clients reach nginx-proxy-manager directly on ports bound to the LAN address only. nginx-proxy-manager reaches each service over that service's own Docker network, and each service's backend containers sit on a further internal-only network.</desc>
   <defs>
     <marker id="nd-ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#6a3fc0"/></marker>
     <marker id="nd-ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2457c5"/></marker>
@@ -70,8 +74,8 @@ Here is how a request reaches a service. The boxes with an ↗ are clickable and
       <text x="278" y="155" font-family="IBM Plex Mono, ui-monospace, monospace" font-size="12" fill="#16202b">auth.example.com</text>
       <text x="420" y="155" fill="#16202b">open: it is the login page</text>
       <rect x="266" y="170" width="388" height="28" rx="6" fill="#fff"/>
-      <text x="278" y="189" fill="#16202b">Home Assistant, Jellyfin</text>
-      <text x="420" y="189" fill="#16202b">open: the app's own login</text>
+      <text x="278" y="189" fill="#16202b">Phone-app services</text>
+      <text x="420" y="189" fill="#16202b">not on the tunnel: VPN only</text>
     </g>
   </a>
 
@@ -151,24 +155,24 @@ Here is how a request reaches a service. The boxes with an ↗ are clickable and
     <text class="cue" x="1008" y="316">↗</text>
     <text x="986" y="316" font-size="10.5" font-weight="700" fill="#5b6672" letter-spacing="1.2" text-anchor="end">BACKEND</text>
 
-    <rect x="748" y="318" width="168" height="52" rx="8" fill="#f8fafc" stroke="#dde3ea" stroke-width="1.5"/>
+    <rect x="748" y="318" width="168" height="52" rx="8" fill="#f8fafc" stroke="#2457c5" stroke-width="1.5"/>
     <text x="832" y="340" font-size="14" font-weight="600" fill="#16202b" text-anchor="middle">Home Assistant</text>
-    <text x="832" y="358" font-size="11.5" fill="#5b6672" text-anchor="middle">own login</text>
+    <text x="832" y="358" font-size="11.5" font-weight="700" fill="#2457c5" text-anchor="middle">home or VPN only</text>
 
-    <rect x="748" y="382" width="168" height="52" rx="8" fill="#f8fafc" stroke="#dde3ea" stroke-width="1.5"/>
+    <rect x="748" y="382" width="168" height="52" rx="8" fill="#f8fafc" stroke="#2457c5" stroke-width="1.5"/>
     <text x="832" y="404" font-size="14" font-weight="600" fill="#16202b" text-anchor="middle">Jellyfin</text>
-    <text x="832" y="422" font-size="11.5" fill="#5b6672" text-anchor="middle">own login</text>
+    <text x="832" y="422" font-size="11.5" font-weight="700" fill="#2457c5" text-anchor="middle">home or VPN only</text>
 
     <rect x="748" y="446" width="168" height="52" rx="8" fill="#f8fafc" stroke="#dde3ea" stroke-width="1.5"/>
     <text x="832" y="468" font-size="14" font-weight="600" fill="#16202b" text-anchor="middle">Authentik</text>
     <text x="832" y="486" font-size="11.5" fill="#5b6672" text-anchor="middle">the login page</text>
 
-    <rect x="748" y="510" width="168" height="52" rx="8" fill="#f8fafc" stroke="#6a3fc0" stroke-width="1.5"/>
-    <text x="832" y="532" font-size="14" font-weight="600" fill="#16202b" text-anchor="middle">Photos</text>
-    <text x="832" y="550" font-size="11.5" font-weight="700" fill="#6a3fc0" text-anchor="middle">behind Access login</text>
+    <rect x="748" y="510" width="168" height="52" rx="8" fill="#f8fafc" stroke="#2457c5" stroke-width="1.5"/>
+    <text x="832" y="532" font-size="14" font-weight="600" fill="#16202b" text-anchor="middle">Photos, documents</text>
+    <text x="832" y="550" font-size="11.5" font-weight="700" fill="#2457c5" text-anchor="middle">home or VPN only</text>
 
     <rect x="748" y="574" width="168" height="52" rx="8" fill="#f8fafc" stroke="#6a3fc0" stroke-width="1.5"/>
-    <text x="832" y="596" font-size="14" font-weight="600" fill="#16202b" text-anchor="middle">Documents, …</text>
+    <text x="832" y="596" font-size="14" font-weight="600" fill="#16202b" text-anchor="middle">Other apps, …</text>
     <text x="832" y="614" font-size="11.5" font-weight="700" fill="#6a3fc0" text-anchor="middle">behind Access login</text>
 
     <g fill="#f8fafc" stroke="#5b6672" stroke-width="1.2" stroke-dasharray="3 3">
@@ -207,7 +211,7 @@ Here is how a request reaches a service. The boxes with an ↗ are clickable and
     <text x="653" y="442">npm-media</text>
     <text x="653" y="482">npm-auth</text>
     <text x="653" y="522">npm-photos</text>
-    <text x="653" y="562">npm-paperless</text>
+    <text x="653" y="562">npm-…</text>
   </g>
 </svg>
 </div>
@@ -367,17 +371,17 @@ The admin UI on `:81` is plain HTTP and only reachable from the LAN. It never ge
 
 Both of these deserve a post of their own, and [one is coming](/homelab/tls-and-cloudflare-access/). Here's the short version.
 
-**Logins happen at Cloudflare, before the tunnel.** Cloudflare Access sits in front of every hostname. When several Access rules match a hostname, the most specific one wins, and I use that to get three behaviours:
+**Logins happen at Cloudflare, before the tunnel.** Cloudflare Access sits in front of every hostname. When several Access rules match a hostname, the most specific one wins, and I use that to get different behaviours:
 
 | Rule | Covers | What a visitor sees |
 |---|---|---|
 | `*.example.com` | every app without its own rule | a login page: sign in with **Authentik** (my own identity provider) or get a **one-time PIN by email** |
 | `auth.example.com` | Authentik itself | no Access check, because it *is* the login page |
-| Home Assistant, Jellyfin | apps with their own phone and TV clients | no Access check ("Bypass"); the app's own login is the gate |
+| Home Assistant, Jellyfin, Immich, Paperless, TimeTagger | apps with their own phone clients | *until November 2026:* no Access check ("Bypass"). *Now:* not on the tunnel at all; reachable at home or over a VPN ([why](/homelab/apps-over-wireguard/)) |
 
 The wildcard rule is the important one. A new service is protected by default: if I add a proxy host and forget everything else, it still sits behind a login. An unauthenticated request never reaches my network at all; Cloudflare turns it away at the edge.
 
-Home Assistant and Jellyfin are the exceptions because their mobile and TV apps can't complete a browser login flow. For those two, the app's own authentication is what keeps people out, so it has to be strong: long passwords, multi-factor where the app supports it, and Home Assistant's built-in IP banning after failed logins.
+Home Assistant and Jellyfin were the exceptions because their mobile and TV apps can't complete a browser login flow (Immich, Paperless and TimeTagger had Bypass rules too, which I left out when I first wrote this). For those, the app's own authentication was what kept people out. Since late November they are off the tunnel entirely: I reach them over a VPN, and from the internet there is nothing to reach.
 
 **TLS has two legs.** From the internet, your browser gets Cloudflare's certificate at the edge, and the tunnel encrypts the trip to my house. At home, there's no Cloudflare in the path, so NPM serves its own Let's Encrypt certificate (from the DNS challenge above). That certificate is the reason I get a valid padlock on my sofa without any traffic leaving the house.
 
@@ -412,7 +416,7 @@ The lesson I took from it is that a container on two networks has two identities
 
 No setup is finished. These are the weak spots I know about:
 
-- **Bypass apps are internet-facing.** Home Assistant and Jellyfin depend on their own login. Next step: Cloudflare rate-limiting rules on their login endpoints, and multi-factor everywhere it's supported.
+- **Bypass apps are internet-facing.** *Fixed in November 2026:* instead of rate-limiting their login pages, I removed the Bypass rules and moved the apps onto a VPN. The details are in [Closing the side doors](/homelab/apps-over-wireguard/).
 - **Network migration.** Not every app is on its own network yet (see [above](#one-network-per-service)).
 - **The LAN is trusted.** A compromised device at home skips Cloudflare Access and talks to NPM directly. Putting smart-home and guest devices on a separate VLAN is on the list.
 - **Cloudflare sees the traffic.** TLS ends at its edge, so Cloudflare could in principle read requests. For a homelab I accept that trade for hiding my IP and getting Access for free.
