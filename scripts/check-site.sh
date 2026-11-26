@@ -115,7 +115,7 @@ check_coming_soon() {
   local f=_site/index.html s c got
   got=$(row_html $f homelab | slugs | tr "\n" " ")
   # written posts first, then coming-soon; limit 3, featured post excluded
-  [ "$got" = "homelab-tour self-hosting-plausible tls-and-cloudflare-access " ] || fail "homelab row is '$got'"
+  [ "$got" = "apps-over-wireguard homelab-tour tls-and-cloudflare-access " ] || fail "homelab row is '$got'"
   c=$(card_html $f tls-and-cloudflare-access)
   grep -q 'data-status="coming-soon"' <<<"$c" || fail "tls-and-cloudflare-access is not coming-soon"
   grep -q '<span class="chip chip-coming-soon">Coming soon</span>' <<<"$c" || fail "tls-and-cloudflare-access has no Coming soon chip"
@@ -126,7 +126,7 @@ check_coming_soon() {
 
 check_new_homelab_posts() {
   local s f n
-  for s in underfloor-heating-home-assistant self-hosting-plausible homelab-tour; do
+  for s in underfloor-heating-home-assistant self-hosting-plausible homelab-tour apps-over-wireguard; do
     f=_site/homelab/$s/index.html
     assert_file $f
     [ -f $f ] || continue
@@ -164,6 +164,22 @@ check_security_post() {
   if grep -oE '192\.168\.[0-9]+\.[0-9]+' $f | grep -vqx '192\.168\.1\.10'; then fail "real-looking LAN IP in $f"; fi
   assert_no_grep 'TUNNEL_TOKEN[=:][ "'"'"']*[A-Za-z0-9_-]{20,}' $f
   assert_no_grep '(PASSWORD|SECRET)[A-Z_]*[=:][ "'"'"']*[A-Za-z0-9]{6,}' $f
+}
+
+check_vpn_post() {
+  local f=_site/homelab/apps-over-wireguard/index.html
+  assert_file $f
+  [ -f $f ] || return
+  assert_grep '<svg[^>]*role="img"' $f
+  assert_grep '<table' $f
+  # no addresses at all: no LAN or VPN ranges, no public IPs, no IPv6 prefixes
+  assert_no_grep '\b(10|172|192)\.[0-9]+\.[0-9]+\.[0-9]+\b' $f
+  assert_no_grep '\b[0-9a-f]{4}:[0-9a-f]{1,4}:[0-9a-f]{1,4}:' $f
+  # the security post and the tour point at it
+  assert_grep 'Update, 26 November 2026' _site/homelab/securing-the-homelab/index.html
+  assert_grep 'href="(\.\./)*(/)?homelab/apps-over-wireguard/' _site/homelab/securing-the-homelab/index.html
+  assert_grep 'href="(\.\./)*(/)?homelab/apps-over-wireguard/' _site/homelab/homelab-tour/index.html
+  assert_no_grep 'open: the app.s own login' _site/homelab/securing-the-homelab/index.html
 }
 
 check_thesis_post() {
