@@ -3,9 +3,29 @@
 Run from the repo root:  python scripts/flu/update_data.py [--out PATH]
 Standard library only. Exits 1 and leaves the old file alone when any source fails.
 """
+import argparse
 import csv
 import io
+import json
+import os
 import re
+import sys
+import urllib.request
+from datetime import date, datetime, timedelta, timezone
+
+ODISSE = "https://odisse.santepubliquefrance.fr/api/explore/v2.1/catalog/datasets/{}/exports/csv?delimiter=,"
+FOPH = "https://idd.bag.admin.ch/api/v1/export/latest/{}/csv"
+SOURCES = {
+    "fr_gp": "https://www.sentiweb.fr/api/v1/datasets/rest/incidence?indicator=3&geo=PAY&span=all",
+    "fr_er": ODISSE.format("grippe-passages-aux-urgences-et-actes-sos-medecins-france"),
+    "fr_er_reg": ODISSE.format("grippe-passages-urgences-et-actes-sos-medecin_reg"),
+    "fr_viro": ODISSE.format("ira-virologie-rusmg"),
+    "ch_gp": FOPH.format("INFLUENZA_sentinella"),
+    "ch_lab": FOPH.format("INFLUENZA_oblig"),
+    "ch_viro": FOPH.format("RESPVIRUSES_sentinella"),
+}
+DEFAULT_OUT = "health/flu-tracker/data/flu.json"
+STALE_DAYS = 8 * 7
 
 # Swiss cantons in the order of their federal (BFS) numbers: id = position + 1.
 CANTONS = ["ZH", "BE", "LU", "UR", "SZ", "OW", "NW", "GL", "ZG", "FR", "SO", "BS", "BL", "SH", "AR",
@@ -174,3 +194,96 @@ def trim(series, seasons):
     start = year if week >= 40 else year - 1
     first = f"{start - seasons + 1}-W40"
     return [r for r in series if r["week"] >= first]
+
+
+def fetch(url):
+    # Sentiweb answers 501 to requests without an Accept header.
+    req = urllib.request.Request(url, headers={"User-Agent": "jeffreypost.dev flu tracker", "Accept": "*/*"})
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        if resp.status != 200:
+            raise ValueError(f"HTTP {resp.status}")
+        return resp.read().decode("utf-8")
+
+
+def today():
+    return datetime.now(timezone.utc).date()
+
+
+def build(raw, now):
+    """The tracker's JSON from the raw text of every source; errors name the source."""
+    def run(sid, fn):
+        try:
+            return fn(json.loads(raw[sid]) if sid == "fr_gp" else parse_csv(raw[sid]))
+        except (ValueError, KeyError, TypeError) as e:
+            msg = str(e)
+            raise ValueError(msg if msg.startswith(sid + ":") else f"{sid}: {msg}") from e
+
+    lab = run("ch_lab", ch_lab)
+    return {
+        "generated": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "france": {"gp": trim(run("fr_gp", fr_gp), 11), "er": trim(run("fr_er", fr_er), 3),
+                   "regions": run("fr_er_reg", fr_regions), "swabs": trim(run("fr_viro", fr_swabs), 3)},
+        "switzerland": {"gp": trim(run("ch_gp", ch_gp), 11),
+                        "lab": {"national": trim(lab["national"], 3), "cantons": lab["cantons"]},
+                        "swabs": trim(run("ch_viro", ch_swabs), 3)},
+    }
+
+
+def _week_end(label):
+    year, week = (int(x) for x in label.split("-W"))
+    return date.fromisocalendar(year, week, 7)
+
+
+def problems(data, on):
+    """One message per series that is empty or whose latest week ended more than 8 weeks before `on`."""
+    fr, ch = data["france"], data["switzerland"]
+    latest = {
+        "france.gp": fr["gp"], "france.er": fr["er"], "france.swabs": fr["swabs"],
+        "france.regions": [{"week": fr["regions"]["week"]}] if fr["regions"]["rows"] else [],
+        "switzerland.gp": ch["gp"], "switzerland.lab": ch["lab"]["national"], "switzerland.swabs": ch["swabs"],
+        "switzerland.cantons": [{"week": w} for w in ch["lab"]["cantons"]["weeks"]] if ch["lab"]["cantons"]["rows"] else [],
+    }
+    out = []
+    for name, series in latest.items():
+        if not series:
+            out.append(f"{name}: no rows")
+        elif (on - _week_end(series[-1]["week"])) > timedelta(days=STALE_DAYS):
+            out.append(f"{name}: latest week {series[-1]['week']} is more than 8 weeks old")
+    return out
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(description="Update the flu tracker data.")
+    parser.add_argument("--out", default=DEFAULT_OUT)
+    args = parser.parse_args(argv)
+    raw, errors = {}, []
+    for sid, url in SOURCES.items():
+        try:
+            raw[sid] = fetch(url)
+        except Exception as e:  # noqa: BLE001 - every failure is reported by source
+            errors.append(f"{sid}: download failed: {e}")
+    if not errors:
+        try:
+            data = build(raw, datetime.now(timezone.utc))
+            errors = problems(data, today())
+        except ValueError as e:
+            errors = [str(e)]
+    if errors:
+        print("\n".join(errors))
+        return 1
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    tmp = args.out + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace(tmp, args.out)
+    fr, ch = data["france"], data["switzerland"]
+    for name, week in [("fr_gp", fr["gp"][-1]["week"]), ("fr_er", fr["er"][-1]["week"]),
+                       ("fr_er_reg", fr["regions"]["week"]), ("fr_viro", fr["swabs"][-1]["week"]),
+                       ("ch_gp", ch["gp"][-1]["week"]), ("ch_lab", ch["lab"]["national"][-1]["week"]),
+                       ("ch_viro", ch["swabs"][-1]["week"])]:
+        print(f"{name}: latest week {week}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

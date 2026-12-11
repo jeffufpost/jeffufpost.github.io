@@ -131,5 +131,99 @@ class TrimTest(unittest.TestCase):
         self.assertEqual(kept[-1]["week"], "2026-W49")
 
 
+FR_GP = '{"data": [{"week": 202649, "inc100": 187, "inc100_low": 171, "inc100_up": 203}]}'
+FIXTURES = {"fr_gp": FR_GP, "fr_er": FR_ER, "fr_er_reg": FR_REG, "fr_viro": FR_VIRO,
+            "ch_gp": CH_GP, "ch_lab": CH_LAB, "ch_viro": CH_VIRO}
+
+
+def fake_fetch(overrides=None):
+    by_url = {url: sid for sid, url in u.SOURCES.items()}
+
+    def fetch(url):
+        sid = by_url[url]
+        return (overrides or {}).get(sid, FIXTURES[sid])
+    return fetch
+
+
+def fresh_data(**changes):
+    week = [{"week": "2026-W49"}]
+    data = {"generated": "2026-12-11T05:23:00Z",
+            "france": {"gp": week, "er": week, "regions": {"week": "2026-W49", "rows": [{}]}, "swabs": week},
+            "switzerland": {"gp": week, "lab": {"national": week, "cantons": {"weeks": ["2026-W48", "2026-W49"], "rows": [{}]}},
+                            "swabs": week}}
+    for path, value in changes.items():
+        country, key = path.split("__")
+        data[country][key] = value
+    return data
+
+
+class CommandTest(unittest.TestCase):
+    TODAY = __import__("datetime").date(2026, 12, 11)
+
+    def test_problems_none_when_fresh(self):
+        self.assertEqual(u.problems(fresh_data(), self.TODAY), [])
+
+    def test_problems_flags_stale_series(self):
+        found = u.problems(fresh_data(switzerland__swabs=[{"week": "2026-W30"}]), self.TODAY)
+        self.assertEqual(len(found), 1)
+        self.assertIn("switzerland.swabs", found[0])
+        self.assertIn("2026-W30", found[0])
+
+    def test_problems_flags_empty_series(self):
+        found = u.problems(fresh_data(france__gp=[]), self.TODAY)
+        self.assertEqual(len(found), 1)
+        self.assertIn("france.gp", found[0])
+
+    def test_build_contract(self):
+        from datetime import datetime, timezone
+        data = u.build({sid: FIXTURES[sid] for sid in u.SOURCES}, datetime(2026, 12, 11, 5, 23, tzinfo=timezone.utc))
+        self.assertEqual(data["generated"], "2026-12-11T05:23:00Z")
+        self.assertEqual(data["france"]["gp"][-1]["rate"], 187)
+        self.assertEqual(data["france"]["regions"]["week"], "2026-W49")
+        self.assertEqual(data["switzerland"]["lab"]["cantons"]["rows"][0]["abbr"], "GE")
+        self.assertEqual(data["switzerland"]["swabs"][-1]["n"], 58)
+
+    def test_main_writes_file_on_success(self):
+        import io as _io, json, tempfile
+        from contextlib import redirect_stdout
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(u, "fetch", fake_fetch()), \
+                mock.patch.object(u, "today", lambda: self.TODAY), redirect_stdout(_io.StringIO()):
+            out = os.path.join(d, "data", "flu.json")
+            self.assertEqual(u.main(["--out", out]), 0)
+            with open(out, encoding="utf-8") as f:
+                self.assertEqual(json.load(f)["switzerland"]["gp"][-1]["rate"], 71.0)
+
+    def test_fetch_sends_accept_header(self):
+        # Sentiweb answers 501 to requests without an Accept header.
+        from unittest import mock
+        seen = {}
+
+        class Resp:
+            status = 200
+            def read(self): return b"ok"
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+        def urlopen(req, timeout):
+            seen.update({k.lower(): v for k, v in req.header_items()})
+            return Resp()
+        with mock.patch.object(u.urllib.request, "urlopen", urlopen):
+            self.assertEqual(u.fetch("https://example.org/x"), "ok")
+        self.assertEqual(seen.get("accept"), "*/*")
+
+    def test_main_writes_nothing_on_failure(self):
+        import io as _io, tempfile
+        from contextlib import redirect_stdout
+        from unittest import mock
+        buf = _io.StringIO()
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(u, "fetch", fake_fetch({"ch_lab": "<html>"})), \
+                mock.patch.object(u, "today", lambda: self.TODAY), redirect_stdout(buf):
+            out = os.path.join(d, "flu.json")
+            self.assertEqual(u.main(["--out", out]), 1)
+            self.assertFalse(os.path.exists(out))
+        self.assertIn("ch_lab", buf.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
