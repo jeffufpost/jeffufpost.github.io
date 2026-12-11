@@ -174,6 +174,17 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertIn("france.gp", found[0])
 
+    def test_problems_allows_the_summer_pause(self):
+        # Sentinelles swab results stop after week 20 and restart in September.
+        from datetime import date
+        self.assertEqual(u.problems(fresh_data(france__swabs=[{"week": "2026-W20"}]), date(2026, 8, 15)), [])
+
+    def test_problems_flags_a_pause_once_the_season_starts(self):
+        from datetime import date
+        found = u.problems(fresh_data(france__swabs=[{"week": "2026-W20"}]), date(2026, 10, 20))
+        self.assertEqual(len(found), 1)
+        self.assertIn("france.swabs", found[0])
+
     def test_build_contract(self):
         from datetime import datetime, timezone
         data = u.build({sid: FIXTURES[sid] for sid in u.SOURCES}, datetime(2026, 12, 11, 5, 23, tzinfo=timezone.utc))

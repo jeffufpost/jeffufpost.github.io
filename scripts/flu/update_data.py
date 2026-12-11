@@ -234,8 +234,16 @@ def _week_end(label):
     return date.fromisocalendar(year, week, 7)
 
 
+def _summer_pause(label, on):
+    """Some series (the French swab results) stop after week 20 and restart in September."""
+    year, week = (int(x) for x in label.split("-W"))
+    on_year, on_week, _ = on.isocalendar()
+    return week <= 20 and year == on_year and 21 <= on_week <= 39
+
+
 def problems(data, on):
-    """One message per series that is empty or whose latest week ended more than 8 weeks before `on`."""
+    """One message per series that is empty or whose latest week ended more than 8 weeks before `on`,
+    except a series that paused after week 20 while it is still summer."""
     fr, ch = data["france"], data["switzerland"]
     latest = {
         "france.gp": fr["gp"], "france.er": fr["er"], "france.swabs": fr["swabs"],
@@ -247,7 +255,7 @@ def problems(data, on):
     for name, series in latest.items():
         if not series:
             out.append(f"{name}: no rows")
-        elif (on - _week_end(series[-1]["week"])) > timedelta(days=STALE_DAYS):
+        elif (on - _week_end(series[-1]["week"])) > timedelta(days=STALE_DAYS) and not _summer_pause(series[-1]["week"], on):
             out.append(f"{name}: latest week {series[-1]['week']} is more than 8 weeks old")
     return out
 
