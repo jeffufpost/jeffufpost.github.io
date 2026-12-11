@@ -179,7 +179,7 @@ var FluTracker = (function () {
     const d = new Date(data.generated);
     const fr = data.france.gp[data.france.gp.length - 1].week, ch = data.switzerland.gp[data.switzerland.gp.length - 1].week;
     return "France: week " + weekNo(fr) + " · Switzerland: week " + weekNo(ch) +
-      " · checked " + d.getUTCDate() + " " + MONTHS[d.getUTCMonth()] + " " + d.getUTCFullYear();
+      " · updated " + d.getUTCDate() + " " + MONTHS[d.getUTCMonth()] + " " + d.getUTCFullYear();
   }
 
   function legendLabels(breaks, unit) {

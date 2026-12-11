@@ -252,6 +252,17 @@ def problems(data, on):
     return out
 
 
+def _same_data(path, data):
+    """True when the file at `path` holds the same data, ignoring when it was generated."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            old = json.load(f)
+    except (OSError, ValueError):
+        return False
+    strip = lambda d: {k: v for k, v in d.items() if k != "generated"}  # noqa: E731
+    return strip(old) == strip(data)
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description="Update the flu tracker data.")
     parser.add_argument("--out", default=DEFAULT_OUT)
@@ -271,11 +282,14 @@ def main(argv):
     if errors:
         print("\n".join(errors))
         return 1
-    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    tmp = args.out + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
-    os.replace(tmp, args.out)
+    if _same_data(args.out, data):
+        print("no change since the last update")
+    else:
+        os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+        tmp = args.out + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
+        os.replace(tmp, args.out)
     fr, ch = data["france"], data["switzerland"]
     for name, week in [("fr_gp", fr["gp"][-1]["week"]), ("fr_er", fr["er"][-1]["week"]),
                        ("fr_er_reg", fr["regions"]["week"]), ("fr_viro", fr["swabs"][-1]["week"]),

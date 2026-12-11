@@ -105,7 +105,7 @@ eq("France GP card", cards.france[0], { label: "GP visits for flu-like illness",
 eq("France emergency card", cards.france[1], { label: "Emergency department visits for flu", value: "1.34%", unit: "of all visits", chip: { text: "+0.52 pts", cls: "is-up" }, foot: "SOS Médecins house calls for flu: 9.7% · week 49" });
 eq("Swiss lab card", cards.switzerland[1], { label: "Lab-confirmed flu cases", value: "342", unit: "cases, 3.75 per 100,000", chip: { text: "+50%", cls: "is-up" }, foot: "Mandatory reporting to the FOPH · week 49 · late reports still arrive" });
 eq("Swiss swab card", cards.switzerland[2].unit, "of 58 swabs");
-eq("as-of line", FT.asOf(full), "France: week 49 · Switzerland: week 49 · checked 11 Dec 2026");
+eq("as-of line", FT.asOf(full), "France: week 49 · Switzerland: week 49 · updated 11 Dec 2026");
 
 // map helpers
 eq("legend labels with a unit", FT.legendLabels([0.6, 1.2, 1.8, 2.4], "%"), ["under 0.6%", "0.6 to 1.2", "1.2 to 1.8", "1.8 to 2.4", "2.4%+"]);

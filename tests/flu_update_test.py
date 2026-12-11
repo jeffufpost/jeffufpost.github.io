@@ -194,6 +194,24 @@ class CommandTest(unittest.TestCase):
             with open(out, encoding="utf-8") as f:
                 self.assertEqual(json.load(f)["switzerland"]["gp"][-1]["rate"], 71.0)
 
+    def test_main_keeps_file_when_data_unchanged(self):
+        # Only the timestamp would differ: the file stays as it was, so the workflow commits nothing.
+        import io as _io, json, tempfile
+        from contextlib import redirect_stdout
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(u, "fetch", fake_fetch()), \
+                mock.patch.object(u, "today", lambda: self.TODAY), redirect_stdout(_io.StringIO()):
+            out = os.path.join(d, "flu.json")
+            self.assertEqual(u.main(["--out", out]), 0)
+            with open(out, encoding="utf-8") as f:
+                data = json.load(f)
+            data["generated"] = "2000-01-01T00:00:00Z"
+            with open(out, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+            self.assertEqual(u.main(["--out", out]), 0)
+            with open(out, encoding="utf-8") as f:
+                self.assertEqual(json.load(f)["generated"], "2000-01-01T00:00:00Z")
+
     def test_fetch_sends_accept_header(self):
         # Sentiweb answers 501 to requests without an Accept header.
         from unittest import mock
