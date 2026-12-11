@@ -2,6 +2,7 @@
 title: "Flu tracker: France and Switzerland"
 description: "Weekly flu surveillance for France and Switzerland from open data, updated automatically."
 date: 2026-12-11
+image: thumb.png
 pillar: health
 kind: app
 status: live
