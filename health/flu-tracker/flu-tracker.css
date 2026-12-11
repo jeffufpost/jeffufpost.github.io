@@ -77,7 +77,7 @@
 .ft-map-col { flex: 1 1 360px; min-width: 0; display: grid; gap: 0.9rem; }
 .ft-map svg { display: block; width: 100%; height: auto; }
 .ft-map path.ft-area { stroke: #ffffff; stroke-width: 1.1px; stroke-linejoin: round; cursor: pointer; }
-.ft-map path.ft-area:hover, .ft-map path.ft-area:focus, .ft-map path.ft-area.is-active { stroke: var(--ink); stroke-width: 2px; outline: none; }
+.ft-map path.ft-area:focus { outline: none; }
 .ft-map path.ft-ch-outline { fill: #fdeee6; stroke: #e0652c; stroke-width: 1px; stroke-dasharray: 3 2; pointer-events: none; }
 .ft-map path.ft-lake { fill: #e9f0fd; pointer-events: none; }
 .ft-map text { font-size: 11px; font-weight: 600; pointer-events: none; font-variant-numeric: tabular-nums; }

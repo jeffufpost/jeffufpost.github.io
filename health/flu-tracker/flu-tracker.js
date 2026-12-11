@@ -33,6 +33,12 @@ var FluTracker = (function () {
     return null;
   }
 
+  // ISO week number at index `idx` of the season starting in `start` (week 53 only when that year has one).
+  function seasonWeek(start, idx) {
+    const n = weeksIn(start);
+    return 40 + idx <= n ? 40 + idx : idx - (n - 40);
+  }
+
   function seasons(gp, keep = 10) {
     if (!gp.length) return [];
     const lastWeek = gp[gp.length - 1].week;
@@ -71,7 +77,9 @@ var FluTracker = (function () {
     return pct > 0 ? "rising" : "falling";
   }
 
-  function headline(frPct, chPct) {
+  // Off-season week-to-week swings are noise around a low baseline, so they get no direction.
+  function headline(frPct, chPct, offSeason = false) {
+    if (offSeason) return "It's between flu seasons in France and Switzerland";
     const fr = direction(frPct), ch = direction(chPct);
     return fr === ch ? "Flu is " + fr + " in France and Switzerland" : "Flu is " + fr + " in France and " + ch + " in Switzerland";
   }
@@ -159,7 +167,7 @@ var FluTracker = (function () {
           foot: "Réseau Sentinelles · " + wk(g) + " · 95% interval " + int(g.low) + " to " + int(g.up) },
         { label: "Emergency department visits for flu", value: e.er.toFixed(2) + "%", unit: "of all visits", chip: changeChip(e.er, prev(e0, "er"), "pts", 2),
           foot: (e.sos == null ? "" : "SOS Médecins house calls for flu: " + e.sos.toFixed(1) + "% · ") + wk(e) },
-        { label: "Sentinel swabs positive for flu", value: s.pct.toFixed(1) + "%", unit: "of " + int(s.n) + " swabs", chip: changeChip(s.pct, prev(s0, "pct"), "pts", 1),
+        { label: "Sentinel swabs positive for flu", value: s.pct.toFixed(1) + "%", unit: s.n == null ? "swab count not published" : "of " + int(s.n) + " swabs", chip: changeChip(s.pct, prev(s0, "pct"), "pts", 1),
           foot: "Réseau Sentinelles · " + wk(s) },
       ],
       switzerland: [
@@ -167,7 +175,7 @@ var FluTracker = (function () {
           foot: (cg.share == null ? "" : cg.share.toFixed(2) + "% of all GP consultations · ") + "Sentinella · " + wk(cg) },
         { label: "Lab-confirmed flu cases", value: int(l.cases), unit: "cases, " + l.inc.toFixed(2) + " per 100,000", chip: changeChip(l.cases, prev(l0, "cases"), "pct"),
           foot: "Mandatory reporting to the FOPH · " + wk(l) + " · late reports still arrive" },
-        { label: "Sentinel swabs positive for flu", value: cs.pct.toFixed(1) + "%", unit: "of " + int(cs.n) + " swabs", chip: changeChip(cs.pct, prev(cs0, "pct"), "pts", 1),
+        { label: "Sentinel swabs positive for flu", value: cs.pct.toFixed(1) + "%", unit: cs.n == null ? "swab count not published" : "of " + int(cs.n) + " swabs", chip: changeChip(cs.pct, prev(cs0, "pct"), "pts", 1),
           foot: "Sentinella · " + wk(cs) },
       ],
     };
@@ -287,7 +295,8 @@ var FluTracker = (function () {
 
   function renderNow(doc, data) {
     const fr = change(data.france.gp, "rate"), ch = change(data.switzerland.gp, "rate");
-    doc.getElementById("ft-headline").textContent = headline(fr.pct, ch.pct);
+    const offSeason = seasonIndex(fr.week) === null && seasonIndex(ch.week) === null;
+    doc.getElementById("ft-headline").textContent = headline(fr.pct, ch.pct, offSeason);
     doc.getElementById("ft-summary").textContent = summary(data);
     doc.getElementById("ft-asof").textContent = asOf(data);
   }
@@ -319,7 +328,8 @@ var FluTracker = (function () {
     const yMax = Math.ceil(max / step) * step;
     const X = (i) => L + (i / xMax) * (W - L - R);
     const Y = (v) => T + (1 - v / yMax) * (H - T - B);
-    const weekOf = (i) => (i <= 12 ? 40 + i : i - 12);
+    const start = cur ? cur.start : (all.length ? all[all.length - 1].start : 0);
+    const weekOf = (i) => seasonWeek(start, i);
 
     const svg = s(doc, "svg", { viewBox: `0 0 ${W} ${H}`, role: "img",
       "aria-label": (country === "france" ? "France" : "Switzerland") + ": GP visits for flu-like illness per 100,000 by week of season, " +
@@ -328,7 +338,7 @@ var FluTracker = (function () {
       svg.append(s(doc, "line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: v ? "#eef1f5" : "#dde3ea" }));
       svg.append(s(doc, "text", { x: L - 8, y: Y(v), dy: "0.32em", "text-anchor": "end" }, int(v)));
     }
-    [0, 4, 8, 12, 16, 20, 24, 28, 32].forEach((i) => svg.append(s(doc, "text", { class: "ft-week", x: X(i), y: H - B + 20, "text-anchor": "middle" }, "W" + weekOf(i))));
+    [...Array(xMax + 1).keys()].filter((i) => [40, 44, 48, 52, 4, 8, 12, 16, 20].includes(weekOf(i))).forEach((i) => svg.append(s(doc, "text", { class: "ft-week", x: X(i), y: H - B + 20, "text-anchor": "middle" }, "W" + weekOf(i))));
     past.forEach((x) => svg.append(s(doc, "path", { d: path(x.pts.map((p) => [X(p[0]), Y(p[1])])), fill: "none", stroke: "#c9d1da", "stroke-width": 1.25 })));
     const rule = s(doc, "line", { y1: T, y2: H - B, stroke: "#8b96a3", "stroke-dasharray": "3 3", visibility: "hidden" });
     svg.append(rule);
@@ -378,16 +388,22 @@ var FluTracker = (function () {
     sos: { digits: 1, title: "flu share of SOS Médecins house calls" },
   };
 
-  // Map areas: a path per place, focusable, telling #ft-map-info about itself.
+  // Map areas: a path per place, focusable, telling #ft-map-info about itself. One highlight path,
+  // returned for the caller to draw last, outlines the place in use, so shapes never move and
+  // focus is never lost. A finger lifting off a place keeps it selected until the next tap.
   function areas(doc, group, shapes, info) {
+    const hl = s(doc, "path", { class: "ft-hl", d: "M0,0", fill: "none", stroke: "#16202b", "stroke-width": 2,
+      "stroke-linejoin": "round", "pointer-events": "none", visibility: "hidden" });
     shapes.forEach((sh) => {
       const p = s(doc, "path", { d: sh.d, class: "ft-area", fill: sh.fill, tabindex: "0", "aria-label": sh.text });
-      const on = () => { group.appendChild(p); p.classList.add("is-active"); info(sh.text); };
-      const off = () => { p.classList.remove("is-active"); info(null); };
+      const on = () => { hl.setAttribute("d", sh.d); hl.setAttribute("visibility", "visible"); info(sh.text); };
+      const off = () => { hl.setAttribute("visibility", "hidden"); info(null); };
       p.addEventListener("pointerenter", on); p.addEventListener("focus", on);
-      p.addEventListener("pointerleave", off); p.addEventListener("blur", off);
+      p.addEventListener("pointerleave", (ev) => { if (ev.pointerType !== "touch") off(); });
+      p.addEventListener("blur", off);
       group.appendChild(p);
     });
+    return hl;
   }
 
   function scale(doc, id, breaks, ramp, unit) {
@@ -430,7 +446,7 @@ var FluTracker = (function () {
       "aria-label": "Swiss cantons shaded by lab-confirmed flu cases per 100,000, " + weeksLabel });
     const chAreas = s(doc, "g");
     chSvg.append(chAreas);
-    areas(doc, chAreas, map.inset.cantons.filter((c) => byId.has(c.id)).map((c) => {
+    const chHl = areas(doc, chAreas, map.inset.cantons.filter((c) => byId.has(c.id)).map((c) => {
       const k = byId.get(c.id);
       return { d: c.d, fill: ORANGES[classOf(k.per100k, chBreaks)], text: placeInfo("ch", k, cantons.weeks) };
     }), info);
@@ -441,6 +457,7 @@ var FluTracker = (function () {
       chSvg.append(s(doc, "text", { class: "ft-abbr", x: c.c[0], y: c.c[1], dy: "0.32em", "text-anchor": "middle",
         fill: classOf(k.per100k, chBreaks) >= 4 ? "#ffffff" : "#16202b" }, k.abbr));
     });
+    chSvg.append(chHl);
     doc.getElementById("ft-map-ch").replaceChildren(chSvg);
     scale(doc, "ft-legend-ch", chBreaks, ORANGES, "");
     doc.getElementById("ft-legend-ch-title").textContent = "lab-confirmed cases per 100,000, " + weeksLabel;
@@ -463,7 +480,7 @@ var FluTracker = (function () {
         "aria-label": "French regions shaded by " + title + ", with Switzerland's outline" });
       const g = s(doc, "g");
       svg.append(g);
-      areas(doc, g, map.main.fr.filter((f) => byCode.has(f.code)).map((f) => {
+      const frHl = areas(doc, g, map.main.fr.filter((f) => byCode.has(f.code)).map((f) => {
         const r = byCode.get(f.code);
         return { d: f.d, fill: fill(r[measure]), text: placeInfo("fr", r) };
       }), info);
@@ -475,6 +492,7 @@ var FluTracker = (function () {
         if (!r) return;
         svg.append(s(doc, "text", { x: f.c[0], y: f.c[1], dy: "0.32em", "text-anchor": "middle", fill: ink(r[measure]) }, fmt(r[measure])));
       });
+      svg.append(frHl);
       doc.getElementById("ft-map-fr").replaceChildren(svg);
 
       doc.getElementById("ft-overseas").replaceChildren(...OVERSEAS.filter(([code]) => byCode.has(code)).map(([code]) => {
@@ -618,7 +636,7 @@ var FluTracker = (function () {
   }
 
   return {
-    weekParts, weeksIn, seasonStart, seasonLabel, seasonIndex, seasons, change, direction, headline,
+    weekParts, weeksIn, seasonStart, seasonLabel, seasonIndex, seasons, seasonWeek, change, direction, headline,
     dominant, summary, classBreaks, classOf, weekNo, SUBTYPE_NAMES, changeChip, cardRows, asOf, start,
     legendLabels, ranked, weeksText, placeInfo, isoMonday, positivitySeries, segments, subtypeRows,
   };

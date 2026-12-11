@@ -136,5 +136,15 @@ eq("subtype counts text", subs[0].counts, "A(H1N1)pdm09: 48 (81.4%) · A(H3N2): 
 eq("subtype segments skip zero counts", subs[0].segs.map((g: { key: string }) => g.key), ["h1n1", "h3n2", "aunk"]);
 eq("subtype totals", subs.map((r: { country: string; total: number }) => [r.country, r.total]), [["France", 59], ["Switzerland", 27]]);
 
+// review fixes
+eq("week 53 in a 53-week season", FT.seasonWeek(2026, 13), 53);
+eq("week 1 after week 53", FT.seasonWeek(2026, 14), 1);
+eq("week 1 after week 52", FT.seasonWeek(2025, 13), 1);
+eq("week 40", FT.seasonWeek(2025, 0), 40);
+eq("off-season headline", FT.headline(18, 5, true), "It's between flu seasons in France and Switzerland");
+const noCount = JSON.parse(JSON.stringify(full));
+noCount.switzerland.swabs[1].n = null;
+eq("missing swab count is not shown as zero", FT.cardRows(noCount).switzerland[2].unit, "swab count not published");
+
 if (failures) { console.log(`${failures} FAILED`); Deno.exit(1); }
 console.log("ALL PASS");
