@@ -182,6 +182,29 @@ var FluTracker = (function () {
       " · checked " + d.getUTCDate() + " " + MONTHS[d.getUTCMonth()] + " " + d.getUTCFullYear();
   }
 
+  function legendLabels(breaks, unit) {
+    const n = breaks.length;
+    return [0, ...breaks].map((b, i) =>
+      i === 0 ? "under " + breaks[0] + unit : i === n ? breaks[n - 1] + unit + "+" : breaks[i - 1] + " to " + breaks[i]);
+  }
+
+  function ranked(rows, key, n) {
+    return rows.filter((r) => r[key] != null).sort((a, b) => b[key] - a[key]).slice(0, n);
+  }
+
+  function weeksText(weeks) {
+    const nums = weeks.map(weekNo);
+    return nums.length > 1 ? "weeks " + nums.slice(0, -1).join(", ") + " and " + nums[nums.length - 1] : "week " + nums[0];
+  }
+
+  function placeInfo(kind, row, weeks) {
+    if (kind === "fr") {
+      return row.name + " · " + row.er.toFixed(2) + "% of emergency visits · SOS Médecins" +
+        (row.sos == null ? ": no data" : " " + row.sos.toFixed(1) + "%");
+    }
+    return row.name + " · " + int(row.cases) + " cases in " + weeksText(weeks) + " · " + row.per100k.toFixed(1) + " per 100,000";
+  }
+
   // ---------- drawing (browser only) ----------
 
   const SVG = "http://www.w3.org/2000/svg";
@@ -306,6 +329,140 @@ var FluTracker = (function () {
     pick(tabs.find((t) => t.getAttribute("aria-selected") === "true") || tabs[0]);
   }
 
+  const BLUES = ["#dbe8f8", "#a9c8ef", "#6fa2e3", "#2a78d6", "#1a56a3"];
+  const ORANGES = ["#fde4d6", "#f8bd9a", "#f2915e", "#e0652c", "#a8431a"];
+  const OVERSEAS = [["01", "Guadeloupe"], ["02", "Martinique"], ["03", "Guyane"], ["04", "Réunion"], ["06", "Mayotte"]];
+  const SMALL_CANTONS = ["BS", "AI", "AR", "NW", "OW", "ZG"];
+  const MEASURES = {
+    er: { digits: 2, title: "flu share of emergency visits" },
+    sos: { digits: 1, title: "flu share of SOS Médecins house calls" },
+  };
+
+  // Map areas: a path per place, focusable, telling #ft-map-info about itself.
+  function areas(doc, group, shapes, info) {
+    shapes.forEach((sh) => {
+      const p = s(doc, "path", { d: sh.d, class: "ft-area", fill: sh.fill, tabindex: "0", "aria-label": sh.text });
+      const on = () => { group.appendChild(p); p.classList.add("is-active"); info(sh.text); };
+      const off = () => { p.classList.remove("is-active"); info(null); };
+      p.addEventListener("pointerenter", on); p.addEventListener("focus", on);
+      p.addEventListener("pointerleave", off); p.addEventListener("blur", off);
+      group.appendChild(p);
+    });
+  }
+
+  function scale(doc, id, breaks, ramp, unit) {
+    doc.getElementById(id).replaceChildren(...legendLabels(breaks, unit).map((label, i) => {
+      const step = h(doc, "span", {}, label);
+      step.style.setProperty("--step", ramp[i]);
+      return step;
+    }));
+  }
+
+  function bars(doc, id, rows, key, color, fmt, info, infoText) {
+    const max = rows.length ? rows[0][key] : 1;
+    doc.getElementById(id).replaceChildren(...rows.map((r) => {
+      const li = h(doc, "li", { tabindex: "0" });
+      const bar = h(doc, "span", { class: "ft-bar" });
+      bar.style.width = (r[key] / max) * 100 + "%";
+      bar.style.background = color;
+      const track = h(doc, "span", { class: "ft-bar-track" });
+      track.append(bar);
+      li.append(h(doc, "span", { class: "ft-bar-name" }, r.name), track, h(doc, "span", { class: "ft-bar-value" }, fmt(r[key])));
+      const on = () => { li.classList.add("is-active"); info(infoText(r)); };
+      const off = () => { li.classList.remove("is-active"); info(null); };
+      li.addEventListener("pointerenter", on); li.addEventListener("focus", on);
+      li.addEventListener("pointerleave", off); li.addEventListener("blur", off);
+      return li;
+    }));
+  }
+
+  function renderMap(doc, data, map) {
+    const infoEl = doc.getElementById("ft-map-info");
+    const idle = infoEl.textContent;
+    const info = (text) => { infoEl.textContent = text || idle; infoEl.classList.toggle("is-active", !!text); };
+    const regions = data.france.regions, cantons = data.switzerland.lab.cantons;
+    const weeksLabel = weeksText(cantons.weeks);
+
+    // Switzerland: drawn once.
+    const chBreaks = classBreaks(cantons.rows.map((c) => c.per100k));
+    const byId = new Map(cantons.rows.map((c) => [c.id, c]));
+    const chSvg = s(doc, "svg", { viewBox: `0 0 ${map.inset.width} ${map.inset.height}`, role: "img",
+      "aria-label": "Swiss cantons shaded by lab-confirmed flu cases per 100,000, " + weeksLabel });
+    const chAreas = s(doc, "g");
+    chSvg.append(chAreas);
+    areas(doc, chAreas, map.inset.cantons.filter((c) => byId.has(c.id)).map((c) => {
+      const k = byId.get(c.id);
+      return { d: c.d, fill: ORANGES[classOf(k.per100k, chBreaks)], text: placeInfo("ch", k, cantons.weeks) };
+    }), info);
+    map.inset.lakes.forEach((d) => chSvg.append(s(doc, "path", { d, class: "ft-lake" })));
+    map.inset.cantons.forEach((c) => {
+      const k = byId.get(c.id);
+      if (!k || SMALL_CANTONS.includes(k.abbr)) return;
+      chSvg.append(s(doc, "text", { class: "ft-abbr", x: c.c[0], y: c.c[1], dy: "0.32em", "text-anchor": "middle",
+        fill: classOf(k.per100k, chBreaks) >= 4 ? "#ffffff" : "#16202b" }, k.abbr));
+    });
+    doc.getElementById("ft-map-ch").replaceChildren(chSvg);
+    scale(doc, "ft-legend-ch", chBreaks, ORANGES, "");
+    doc.getElementById("ft-legend-ch-title").textContent = "lab-confirmed cases per 100,000, " + weeksLabel;
+    doc.getElementById("ft-top-ch-sub").textContent = "Lab-confirmed cases per 100,000, " + weeksLabel;
+    bars(doc, "ft-top-ch", ranked(cantons.rows, "per100k", 6), "per100k", COLORS.switzerland, (v) => v.toFixed(1), info,
+      (r) => placeInfo("ch", r, cantons.weeks));
+
+    // France: redrawn when the measure changes.
+    const drawFrance = (measure) => {
+      const m = MEASURES[measure];
+      const byCode = new Map(regions.rows.map((r) => [r.code, r]));
+      const values = regions.rows.map((r) => r[measure]).filter((v) => v != null);
+      const breaks = classBreaks(values);
+      const fill = (v) => (v == null ? "#eef1f5" : BLUES[classOf(v, breaks)]);
+      const ink = (v) => (v != null && classOf(v, breaks) >= 3 ? "#ffffff" : "#16202b");
+      const fmt = (v) => (v == null ? "no data" : v.toFixed(m.digits) + "%");
+      const title = m.title + ", " + weeksText([regions.week]);
+
+      const svg = s(doc, "svg", { viewBox: `0 0 ${map.main.width} ${map.main.height}`, role: "img",
+        "aria-label": "French regions shaded by " + title + ", with Switzerland's outline" });
+      const g = s(doc, "g");
+      svg.append(g);
+      areas(doc, g, map.main.fr.filter((f) => byCode.has(f.code)).map((f) => {
+        const r = byCode.get(f.code);
+        return { d: f.d, fill: fill(r[measure]), text: placeInfo("fr", r) };
+      }), info);
+      svg.append(s(doc, "path", { d: map.main.ch, class: "ft-ch-outline" }));
+      const [x0, y0, x1, y1] = map.main.chBox;
+      svg.append(s(doc, "text", { class: "ft-callout", x: (x0 + x1) / 2, y: (y0 + y1) / 2, dy: "0.32em", "text-anchor": "middle" }, "CH, enlarged →"));
+      map.main.fr.forEach((f) => {
+        const r = byCode.get(f.code);
+        if (!r) return;
+        svg.append(s(doc, "text", { x: f.c[0], y: f.c[1], dy: "0.32em", "text-anchor": "middle", fill: ink(r[measure]) }, fmt(r[measure])));
+      });
+      doc.getElementById("ft-map-fr").replaceChildren(svg);
+
+      doc.getElementById("ft-overseas").replaceChildren(...OVERSEAS.filter(([code]) => byCode.has(code)).map(([code]) => {
+        const r = byCode.get(code);
+        const tile = h(doc, "div", { class: "ft-tile", tabindex: "0" });
+        tile.style.background = fill(r[measure]);
+        tile.style.color = ink(r[measure]);
+        tile.append(h(doc, "strong", {}, r.name), h(doc, "span", {}, fmt(r[measure])));
+        const on = () => info(placeInfo("fr", r));
+        tile.addEventListener("pointerenter", on); tile.addEventListener("focus", on);
+        tile.addEventListener("pointerleave", () => info(null)); tile.addEventListener("blur", () => info(null));
+        return tile;
+      }));
+      scale(doc, "ft-legend-fr", breaks, BLUES, "%");
+      doc.getElementById("ft-legend-fr-title").textContent = title;
+      doc.getElementById("ft-top-fr-sub").textContent = title.charAt(0).toUpperCase() + title.slice(1);
+      bars(doc, "ft-top-fr", ranked(regions.rows, measure, 6), measure, COLORS.france, fmt, info, (r) => placeInfo("fr", r));
+    };
+
+    const buttons = [...doc.querySelectorAll("#ft-map-toggle button")];
+    const pick = (btn) => {
+      buttons.forEach((b) => b.setAttribute("aria-pressed", b === btn ? "true" : "false"));
+      drawFrance(btn.dataset.measure);
+    };
+    buttons.forEach((b) => b.addEventListener("click", () => pick(b)));
+    pick(buttons.find((b) => b.getAttribute("aria-pressed") === "true") || buttons[0]);
+  }
+
   function start(doc) {
     const get = (url) => fetch(url, { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error(url + ": HTTP " + r.status); return r.json(); });
     Promise.all([get("data/flu.json"), get("map.json")])
@@ -326,6 +483,7 @@ var FluTracker = (function () {
   return {
     weekParts, weeksIn, seasonStart, seasonLabel, seasonIndex, seasons, change, direction, headline,
     dominant, summary, classBreaks, classOf, weekNo, SUBTYPE_NAMES, changeChip, cardRows, asOf, start,
+    legendLabels, ranked, weeksText, placeInfo,
   };
 })();
 

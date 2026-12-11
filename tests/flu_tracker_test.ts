@@ -107,5 +107,20 @@ eq("Swiss lab card", cards.switzerland[1], { label: "Lab-confirmed flu cases", v
 eq("Swiss swab card", cards.switzerland[2].unit, "of 58 swabs");
 eq("as-of line", FT.asOf(full), "France: week 49 · Switzerland: week 49 · checked 11 Dec 2026");
 
+// map helpers
+eq("legend labels with a unit", FT.legendLabels([0.6, 1.2, 1.8, 2.4], "%"), ["under 0.6%", "0.6 to 1.2", "1.2 to 1.8", "1.8 to 2.4", "2.4%+"]);
+eq("legend labels without a unit", FT.legendLabels([3, 6, 9, 12], ""), ["under 3", "3 to 6", "6 to 9", "9 to 12", "12+"]);
+const regionRows = [
+  { code: "11", name: "Île-de-France", er: 2.8, sos: 13.0 },
+  { code: "04", name: "Réunion", er: 0.83, sos: null },
+  { code: "44", name: "Grand Est", er: 1.42, sos: 10.0 },
+];
+eq("ranking skips missing values", FT.ranked(regionRows, "sos", 6).map((r: { code: string }) => r.code), ["11", "44"]);
+eq("ranking keeps the top n", FT.ranked(regionRows, "er", 2).map((r: { code: string }) => r.code), ["11", "44"]);
+eq("region info", FT.placeInfo("fr", regionRows[0]), "Île-de-France · 2.80% of emergency visits · SOS Médecins 13.0%");
+eq("region info without SOS Médecins", FT.placeInfo("fr", regionRows[1]), "Réunion · 0.83% of emergency visits · SOS Médecins: no data");
+eq("canton info", FT.placeInfo("ch", { abbr: "TI", name: "Ticino", cases: 46, per100k: 12.8 }, ["2026-W48", "2026-W49"]), "Ticino · 46 cases in weeks 48 and 49 · 12.8 per 100,000");
+eq("weeks wording", FT.weeksText(["2026-W49"]), "week 49");
+
 if (failures) { console.log(`${failures} FAILED`); Deno.exit(1); }
 console.log("ALL PASS");
