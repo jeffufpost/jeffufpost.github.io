@@ -82,5 +82,30 @@ eq("breaks for a peak week", FT.classBreaks([1.2, 9.4]), [2, 4, 6, 8]);
 eq("top class", FT.classOf(2.8, [0.6, 1.2, 1.8, 2.4]), 4);
 eq("bottom class", FT.classOf(0.1, [0.6, 1.2, 1.8, 2.4]), 0);
 
+// change chips, cards and the as-of line
+eq("relative change chip", FT.changeChip(187, 149, "pct"), { text: "+26%", cls: "is-up" });
+eq("points change chip", FT.changeChip(1.34, 0.82, "pts", 2), { text: "+0.52 pts", cls: "is-up" });
+eq("falling points chip", FT.changeChip(16.5, 20.7, "pts", 1), { text: "-4.2 pts", cls: "is-down" });
+eq("no chip from zero", FT.changeChip(4, 0, "pct"), { text: "", cls: "" });
+const full = {
+  generated: "2026-12-11T05:23:00Z",
+  france: {
+    gp: [{ week: "2026-W48", rate: 149, low: 136, up: 162 }, { week: "2026-W49", rate: 187, low: 171, up: 203 }],
+    er: [{ week: "2026-W48", er: 0.82, sos: 7.5 }, { week: "2026-W49", er: 1.34, sos: 9.7 }],
+    swabs: [{ week: "2026-W48", pct: 14.6, n: 281, h1n1: 20, h3n2: 2, aunk: 1, b: 0 }, { week: "2026-W49", pct: 16.8, n: 214, h1n1: 28, h3n2: 2, aunk: 6, b: 0 }],
+  },
+  switzerland: {
+    gp: [{ week: "2026-W48", rate: 61.3, share: 1.02 }, { week: "2026-W49", rate: 71.0, share: 1.16 }],
+    lab: { national: [{ week: "2026-W48", cases: 228, inc: 2.5 }, { week: "2026-W49", cases: 342, inc: 3.75 }] },
+    swabs: [{ week: "2026-W48", pct: 16.5, n: 91, h1n1: 9, h3n2: 0, aunk: 4, b: 2 }, { week: "2026-W49", pct: 20.7, n: 58, h1n1: 0, h3n2: 0, aunk: 10, b: 2 }],
+  },
+};
+const cards = FT.cardRows(full);
+eq("France GP card", cards.france[0], { label: "GP visits for flu-like illness", value: "187", unit: "per 100,000", chip: { text: "+26%", cls: "is-up" }, foot: "Réseau Sentinelles · week 49 · 95% interval 171 to 203" });
+eq("France emergency card", cards.france[1], { label: "Emergency department visits for flu", value: "1.34%", unit: "of all visits", chip: { text: "+0.52 pts", cls: "is-up" }, foot: "SOS Médecins house calls for flu: 9.7% · week 49" });
+eq("Swiss lab card", cards.switzerland[1], { label: "Lab-confirmed flu cases", value: "342", unit: "cases, 3.75 per 100,000", chip: { text: "+50%", cls: "is-up" }, foot: "Mandatory reporting to the FOPH · week 49 · late reports still arrive" });
+eq("Swiss swab card", cards.switzerland[2].unit, "of 58 swabs");
+eq("as-of line", FT.asOf(full), "France: week 49 · Switzerland: week 49 · checked 11 Dec 2026");
+
 if (failures) { console.log(`${failures} FAILED`); Deno.exit(1); }
 console.log("ALL PASS");
