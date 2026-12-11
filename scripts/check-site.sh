@@ -460,6 +460,7 @@ check_workflow() {
 check_flu_workflow() {
   local w=.github/workflows/update-flu-data.yml
   assert_file $w
+  assert_grep "if: github\.ref == 'refs/heads/master'" $w
   assert_grep 'cron: "23 5 \* \* \*"' $w
   assert_grep 'contents: write' $w
   assert_grep 'actions: write' $w
