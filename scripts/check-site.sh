@@ -457,6 +457,18 @@ check_workflow() {
   assert_grep '^Sitemap: https://jeffreypost.dev/sitemap.xml' _site/robots.txt
 }
 
+check_flu_workflow() {
+  local w=.github/workflows/update-flu-data.yml
+  assert_file $w
+  assert_grep 'cron: "23 5 \* \* \*"' $w
+  assert_grep 'contents: write' $w
+  assert_grep 'actions: write' $w
+  assert_grep 'unittest tests/flu_update_test\.py' $w
+  assert_grep 'python scripts/flu/update_data\.py' $w
+  assert_grep 'gh workflow run publish\.yml' $w
+  assert_no_grep 'secrets\.' $w
+}
+
 check_home_single_headline() {
   # Quarto always emits an empty header element; it must stay empty
   grep -oE '<header id="title-block-header"[^>]*>.{0,40}' _site/index.html | grep -vqE '>(</header>)?$' && fail "homepage title block has content"

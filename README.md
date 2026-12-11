@@ -16,6 +16,16 @@ bash scripts/check-site.sh       # render both profiles and run the site checks
 bash tests/check_secrets_test.sh # tests for the pre-commit secrets guard
 ```
 
+## Flu tracker data
+
+`health/flu-tracker/` draws its charts from `data/flu.json`. The workflow `update-flu-data.yml` runs `scripts/flu/update_data.py` every day at 05:23 UTC (and on demand from the Actions tab). It downloads the open data from Réseau Sentinelles, Santé publique France and the FOPH, and when anything changed it commits the new file and starts the publish workflow. If a source fails, nothing is committed and the run fails.
+
+```bash
+python scripts/flu/update_data.py            # refresh data/flu.json locally
+python -m unittest tests/flu_update_test.py  # updater tests
+quarto run tests/flu_tracker_test.ts         # page helper tests
+```
+
 Install the pre-commit guard once per clone:
 
 ```bash

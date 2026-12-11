@@ -1,0 +1,50 @@
+name: Update flu data
+
+# Downloads the flu tracker's open-data sources every day. When the data changed, commits
+# health/flu-tracker/data/flu.json and starts "Publish site" (pushes made with the workflow
+# token do not trigger it on their own). Any failing source fails the run and changes nothing.
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - "scripts/flu/**"
+      - ".github/workflows/update-flu-data.yml"
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: flu-data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test the updater
+        run: python -m unittest tests/flu_update_test.py
+      - name: Download the sources
+        run: python scripts/flu/update_data.py
+      - name: Commit and publish if the data changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$(git status --porcelain health/flu-tracker/data)" ]; then
+            echo "No new data."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add health/flu-tracker/data/flu.json
+          git commit -m "data: flu tracker update"
+          git pull --rebase origin master
+          git push origin HEAD:master
+          gh workflow run publish.yml --ref master
