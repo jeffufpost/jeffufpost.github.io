@@ -256,6 +256,22 @@ check_toiture_solaire() {
   assert_grep 'data-slug="toiture-solaire" data-status="live"' _site/index.html
 }
 
+check_flu_tracker() {
+  local d=_site/health/flu-tracker f=_site/health/flu-tracker/index.html h
+  assert_file $f
+  assert_file $d/data/flu.json
+  assert_file $d/map.json
+  assert_file $d/flu-tracker.js
+  assert_grep 'chip-live' $f
+  assert_grep 'src="flu-tracker\.js"' $f
+  assert_no_grep 'noindex' $f
+  for h in "This season against the previous ten" "Where flu is highest" "What the labs see" "Sources"; do
+    assert_grep "$h" $f
+  done
+  assert_grep 'data-slug="flu-tracker" data-status="live"' _site/index.html
+  assert_no_grep 'health-data-app' _site/index.html
+}
+
 check_no_empty_rows() {
   local f p
   for f in _site/index.html _site-dev/index.html; do
@@ -286,7 +302,7 @@ check_section_pages() {
   assert_file _site/apps/index.html
   assert_file _site/health/index.html
   local got; got=$(cat _site/apps/index.html | slugs | sort | tr '\n' ' ')
-  [ "$got" = "couch-remote dvf-map health-data-app solar-ev-simulator toiture-solaire " ] || fail "apps index lists '$got'"
+  [ "$got" = "couch-remote dvf-map flu-tracker solar-ev-simulator toiture-solaire " ] || fail "apps index lists '$got'"
 }
 
 check_no_nested_output() {
@@ -363,9 +379,9 @@ check_series() {
 
 check_health_row() {
   local got; got=$(row_html _site/index.html health | slugs | tr '\n' ' ')
-  [ "$got" = "hiv-mixing measles-elimination-model health-data-app " ] || fail "health row is '$got'"
+  [ "$got" = "flu-tracker hiv-mixing measles-elimination-model " ] || fail "health row is '$got'"
   got=$(slugs < _site/health/index.html | tr '\n' ' ')
-  for s in hiv-mixing measles-elimination-model health-aid-cuts-exposure overdose-decline-moving-west hiv-ssa-after-2019 hiv-ssa-thesis stochastic-hiv-model epidemic-modelling 2020-04-15-web-scraping 2020-04-12-on-testing 2020-03-12-COVID-19-Tracker health-data-app; do
+  for s in hiv-mixing measles-elimination-model health-aid-cuts-exposure overdose-decline-moving-west hiv-ssa-after-2019 hiv-ssa-thesis stochastic-hiv-model epidemic-modelling 2020-04-15-web-scraping 2020-04-12-on-testing 2020-03-12-COVID-19-Tracker flu-tracker; do
     grep -qw -- "$s" <<<"$got" || fail "health index lacks $s"
   done
   grep -qw 2020-03-15-compartmentalization <<<"$got" && fail "series part listed on health index"

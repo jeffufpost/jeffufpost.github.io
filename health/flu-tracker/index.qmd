@@ -1,0 +1,168 @@
+---
+title: "Flu tracker: France and Switzerland"
+description: "Weekly flu surveillance for France and Switzerland from open data, updated automatically."
+date: 2026-12-11
+pillar: health
+kind: app
+status: live
+stack: [Réseau Sentinelles, Santé publique France, FOPH]
+toc: false
+css: flu-tracker.css
+resources:
+  - data/flu.json
+  - map.json
+  - flu-tracker.js
+---
+
+[Live]{.chip .chip-live}
+
+```{=html}
+<div class="ft-now" aria-live="polite">
+  <p id="ft-headline" class="ft-headline">Loading the latest week…</p>
+  <p id="ft-summary" class="ft-summary"></p>
+  <p id="ft-asof" class="ft-asof"></p>
+</div>
+<p id="ft-error" class="ft-error" hidden>The data didn't load. Try again later.</p>
+<noscript><p class="ft-error">This tracker needs JavaScript to draw its charts.</p></noscript>
+<div class="ft-cards">
+  <article class="ft-card" aria-label="France, latest week">
+    <h3 class="ft-card-head"><span class="ft-swatch ft-swatch-fr"></span>France</h3>
+    <div id="ft-cards-fr" class="ft-rows"></div>
+  </article>
+  <article class="ft-card" aria-label="Switzerland, latest week">
+    <h3 class="ft-card-head"><span class="ft-swatch ft-swatch-ch"></span>Switzerland</h3>
+    <div id="ft-cards-ch" class="ft-rows"></div>
+  </article>
+</div>
+```
+
+## This season against the previous ten {#seasons}
+
+GP visits for flu-like illness per 100,000 people, from week 40 to week 20. The two networks count cases differently, so compare each country with its own past seasons.
+
+::: {.column-body-outset}
+```{=html}
+<div class="thesis-tabs" id="ft-season-tabs" role="tablist" aria-label="Country">
+  <button type="button" role="tab" aria-selected="true" data-country="france">France</button>
+  <button type="button" role="tab" aria-selected="false" data-country="switzerland">Switzerland</button>
+</div>
+<figure class="ft-figure">
+  <div class="ft-legend">
+    <span class="ft-key"><span class="ft-key-line" id="ft-season-key"></span><span id="ft-season-label">This season</span></span>
+    <span class="ft-key"><span class="ft-key-line ft-key-past"></span>The ten seasons before</span>
+  </div>
+  <div id="ft-season-chart" class="ft-chart"></div>
+  <figcaption id="ft-season-source" class="ft-source"></figcaption>
+</figure>
+```
+:::
+
+## Where flu is highest {#where}
+
+France by region and Switzerland by canton. Each country has its own measure and colour scale, so compare places within a country, not across the border.
+
+::: {.column-page}
+```{=html}
+<div class="ft-map-wrap">
+  <div class="ft-map-head">
+    <div class="ft-toggle" id="ft-map-toggle" role="group" aria-label="French measure">
+      <button type="button" aria-pressed="true" data-measure="er">Emergency visits</button>
+      <button type="button" aria-pressed="false" data-measure="sos">SOS Médecins calls</button>
+    </div>
+    <p id="ft-map-info" class="ft-map-info" aria-live="polite">Point at a region or canton for its numbers.</p>
+  </div>
+  <div class="ft-map-grid">
+    <div class="ft-map-col">
+      <div id="ft-map-fr" class="ft-map ft-map-fr"></div>
+      <div class="ft-overseas-block">
+        <p class="ft-small-head">Overseas regions</p>
+        <div id="ft-overseas" class="ft-overseas"></div>
+        <p class="ft-note">Overseas regions follow their own flu seasons.</p>
+      </div>
+    </div>
+    <div class="ft-map-col">
+      <p class="ft-small-head">Switzerland by canton, enlarged</p>
+      <div id="ft-map-ch" class="ft-map ft-map-ch"></div>
+      <div class="ft-legend-block">
+        <p><strong>France:</strong> <span id="ft-legend-fr-title"></span></p>
+        <div id="ft-legend-fr" class="ft-scale"></div>
+      </div>
+      <div class="ft-legend-block">
+        <p><strong>Switzerland:</strong> <span id="ft-legend-ch-title"></span></p>
+        <div id="ft-legend-ch" class="ft-scale"></div>
+      </div>
+    </div>
+  </div>
+  <div class="ft-tops">
+    <section aria-labelledby="ft-top-fr-head">
+      <h3 id="ft-top-fr-head">Highest in France</h3>
+      <p id="ft-top-fr-sub" class="ft-note"></p>
+      <ol id="ft-top-fr" class="ft-bars"></ol>
+    </section>
+    <section aria-labelledby="ft-top-ch-head">
+      <h3 id="ft-top-ch-head">Highest in Switzerland</h3>
+      <p id="ft-top-ch-sub" class="ft-note"></p>
+      <ol id="ft-top-ch" class="ft-bars"></ol>
+    </section>
+  </div>
+</div>
+```
+:::
+
+## What the labs see {#labs}
+
+GPs in both networks swab a sample of patients with respiratory symptoms. The share of swabs that test positive for flu is the fairest comparison between the two countries. Weeks with fewer than 10 swabs are left out.
+
+::: {.column-body-outset}
+```{=html}
+<figure class="ft-figure">
+  <div class="ft-legend">
+    <span class="ft-key"><span class="ft-key-line ft-key-fr"></span>France</span>
+    <span class="ft-key"><span class="ft-key-line ft-key-ch"></span>Switzerland</span>
+  </div>
+  <div id="ft-positivity" class="ft-chart"></div>
+  <figcaption class="ft-source">Source: Réseau Sentinelles via Santé publique France · FOPH Sentinella</figcaption>
+</figure>
+<figure class="ft-figure">
+  <p class="ft-figure-title">Which flu viruses this season</p>
+  <div class="ft-legend">
+    <span class="ft-key"><span class="ft-key-box ft-sub-h1n1"></span>A(H1N1)pdm09</span>
+    <span class="ft-key"><span class="ft-key-box ft-sub-h3n2"></span>A(H3N2)</span>
+    <span class="ft-key"><span class="ft-key-box ft-sub-aunk"></span>A, not subtyped</span>
+    <span class="ft-key"><span class="ft-key-box ft-sub-b"></span>B</span>
+  </div>
+  <div id="ft-subtypes" class="ft-subtypes"></div>
+</figure>
+```
+:::
+
+## About the data {#about}
+
+GP visits for flu-like illness
+: Estimated weekly GP consultations for flu-like illness per 100,000 people. In France this comes from Réseau Sentinelles, a network of GPs run by Inserm and Sorbonne Université, with a 95% interval. In Switzerland it comes from the Sentinella network of the Federal Office of Public Health (FOPH), extrapolated to the whole population. The two networks define a case differently, so their levels are not directly comparable.
+
+Emergency and SOS Médecins visits (France)
+: The share of all emergency department visits, and of all SOS Médecins house calls, coded as flu or flu-like illness, from Santé publique France. Overseas regions follow their own seasons.
+
+Swab results
+: The share of swabs taken by sentinel GPs that tested positive for influenza, and which type and subtype was found. Weekly samples are small, so single weeks jump around.
+
+Lab-confirmed cases (Switzerland)
+: Positive influenza tests that laboratories must report to the FOPH. They depend on how much testing is done, and the latest week usually rises as late reports arrive.
+
+Seasons
+: A season here runs from ISO week 40 to week 20 of the next year.
+
+Updates
+: The page downloads every source once a day and rebuilds when anything has changed. Most sources publish once a week.
+
+## Sources {#sources}
+
+- Réseau Sentinelles, [sentiweb.fr](https://www.sentiweb.fr): GP visits for flu-like illness, France.
+- Santé publique France, [Odissé](https://odisse.santepubliquefrance.fr): emergency department and SOS Médecins visits for flu, nationally and by region, and the Sentinelles swab results.
+- Federal Office of Public Health, [infectious disease dashboard](https://idd.bag.admin.ch): Sentinella GP visits and swab results, and lab-confirmed cases by canton, Switzerland.
+- Map boundaries: [france-geojson](https://github.com/gregoiredavid/france-geojson) for French regions and [swiss-maps](https://github.com/interactivethings/swiss-maps) for Swiss cantons.
+
+```{=html}
+<script src="flu-tracker.js" defer></script>
+```
