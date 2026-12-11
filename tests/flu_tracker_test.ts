@@ -122,5 +122,19 @@ eq("region info without SOS Médecins", FT.placeInfo("fr", regionRows[1]), "Réu
 eq("canton info", FT.placeInfo("ch", { abbr: "TI", name: "Ticino", cases: 46, per100k: 12.8 }, ["2026-W48", "2026-W49"]), "Ticino · 46 cases in weeks 48 and 49 · 12.8 per 100,000");
 eq("weeks wording", FT.weeksText(["2026-W49"]), "week 49");
 
+// labs
+eq("Monday of an ISO week", new Date(FT.isoMonday("2026-W49")).toISOString().slice(0, 10), "2026-11-30");
+eq("Monday of week 1 in late December", new Date(FT.isoMonday("2026-W01")).toISOString().slice(0, 10), "2025-12-29");
+const pos = FT.positivitySeries([
+  { week: "2025-W30", pct: 5, n: 40 }, { week: "2025-W40", pct: 2, n: 30 }, { week: "2025-W41", pct: 50, n: 4 }, { week: "2026-W49", pct: 20.7, n: 58 },
+], "2025-W40");
+eq("positivity keeps weeks from the start with 10+ swabs", pos.map((p: { week: string }) => p.week), ["2025-W40", "2026-W49"]);
+const runs = FT.segments([{ t: FT.isoMonday("2026-W40") }, { t: FT.isoMonday("2026-W41") }, { t: FT.isoMonday("2026-W44") }]);
+eq("a gap of more than a week splits the line", runs.map((r: unknown[]) => r.length), [2, 1]);
+const subs = FT.subtypeRows(full);
+eq("subtype counts text", subs[0].counts, "A(H1N1)pdm09: 48 (81.4%) · A(H3N2): 4 (6.8%) · A, not subtyped: 7 (11.9%) · B: 0 (0.0%)");
+eq("subtype segments skip zero counts", subs[0].segs.map((g: { key: string }) => g.key), ["h1n1", "h3n2", "aunk"]);
+eq("subtype totals", subs.map((r: { country: string; total: number }) => [r.country, r.total]), [["France", 59], ["Switzerland", 27]]);
+
 if (failures) { console.log(`${failures} FAILED`); Deno.exit(1); }
 console.log("ALL PASS");

@@ -205,6 +205,46 @@ var FluTracker = (function () {
     return row.name + " · " + int(row.cases) + " cases in " + weeksText(weeks) + " · " + row.per100k.toFixed(1) + " per 100,000";
   }
 
+  function isoMonday(label) {
+    const [y, w] = weekParts(label);
+    const jan4 = Date.UTC(y, 0, 4);
+    const dow = (new Date(jan4).getUTCDay() + 6) % 7;
+    return jan4 + ((w - 1) * 7 - dow) * 864e5;
+  }
+
+  // Weekly positivity from `fromWeek`, leaving out weeks with fewer than 10 swabs.
+  function positivitySeries(swabs, fromWeek) {
+    return swabs.filter((r) => r.week >= fromWeek && r.n >= 10 && r.pct != null)
+      .map((r) => ({ week: r.week, pct: r.pct, n: r.n, t: isoMonday(r.week) }));
+  }
+
+  // Runs of points no more than `maxDays` apart, so a missing week breaks the line.
+  function segments(points, maxDays = 8) {
+    const out = [];
+    points.forEach((p, i) => {
+      if (!i || p.t - points[i - 1].t > maxDays * 864e5) out.push([]);
+      out[out.length - 1].push(p);
+    });
+    return out;
+  }
+
+  const SUBTYPES = [["h1n1", "A(H1N1)pdm09"], ["h3n2", "A(H3N2)"], ["aunk", "A, not subtyped"], ["b", "B"]];
+
+  function subtypeRows(data) {
+    return [["France", data.france.swabs], ["Switzerland", data.switzerland.swabs]].map(([country, swabs]) => {
+      const from = seasonFrom(swabs);
+      const sum = Object.fromEntries(SUBTYPES.map(([k]) => [k, 0]));
+      swabs.filter((r) => r.week >= from).forEach((r) => SUBTYPES.forEach(([k]) => { sum[k] += r[k] || 0; }));
+      const total = SUBTYPES.reduce((n, [k]) => n + sum[k], 0);
+      const pct = (k) => (total ? (sum[k] / total) * 100 : 0).toFixed(1);
+      return {
+        country, total, from,
+        segs: SUBTYPES.filter(([k]) => sum[k] > 0).map(([k, name]) => ({ key: k, name, n: sum[k], share: Number(pct(k)) })),
+        counts: SUBTYPES.map(([k, name]) => name + ": " + int(sum[k]) + " (" + pct(k) + "%)").join(" · "),
+      };
+    });
+  }
+
   // ---------- drawing (browser only) ----------
 
   const SVG = "http://www.w3.org/2000/svg";
@@ -463,6 +503,103 @@ var FluTracker = (function () {
     pick(buttons.find((b) => b.getAttribute("aria-pressed") === "true") || buttons[0]);
   }
 
+  const SUBTYPE_COLORS = { h1n1: "#6250d6", h3n2: "#eda100", aunk: "#c5ccd4", b: "#1baf7a" };
+
+  function renderPositivity(doc, data) {
+    const box = doc.getElementById("ft-positivity");
+    const latest = [data.france.swabs, data.switzerland.swabs].map((sw) => (sw.length ? sw[sw.length - 1].week : "0000-W01")).sort().pop();
+    const from = seasonStart(latest) - 1 + "-W40";
+    const series = [["france", "France", data.france.swabs], ["switzerland", "Switzerland", data.switzerland.swabs]]
+      .map(([key, name, sw]) => ({ key, name, pts: positivitySeries(sw, from) })).filter((x) => x.pts.length);
+    if (!series.length) { box.replaceChildren(h(doc, "p", { class: "ft-note" }, "No swab results for these weeks.")); return; }
+    const W = 720, H = 260, L = 44, R = 70, T = 12, B = 30;
+    const all = series.flatMap((x) => x.pts);
+    const t0 = Math.min(...all.map((p) => p.t)), t1 = Math.max(...all.map((p) => p.t));
+    const yMax = Math.max(10, Math.ceil(Math.max(...all.map((p) => p.pct)) / 10) * 10);
+    const yStep = yMax > 40 ? 20 : 10;
+    const X = (t) => L + ((t - t0) / Math.max(1, t1 - t0)) * (W - L - R);
+    const Y = (v) => T + (1 - v / yMax) * (H - T - B);
+
+    const svg = s(doc, "svg", { viewBox: `0 0 ${W} ${H}`, role: "img",
+      "aria-label": "Weekly share of sentinel swabs positive for flu in France and Switzerland since week 40 of " + from.slice(0, 4) });
+    for (let v = 0; v <= yMax; v += yStep) {
+      svg.append(s(doc, "line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: v ? "#eef1f5" : "#dde3ea" }));
+      svg.append(s(doc, "text", { x: L - 8, y: Y(v), dy: "0.32em", "text-anchor": "end" }, v + "%"));
+    }
+    const first = new Date(t0);
+    for (let y = first.getUTCFullYear(), m = first.getUTCMonth() + 1; Date.UTC(y, m, 1) <= t1; m++) {
+      if (m > 11) { m = 0; y++; }
+      if (m % 3 !== 0) continue;
+      const t = Date.UTC(y, m, 1);
+      if (t < t0 || t > t1) continue;
+      svg.append(s(doc, "text", { class: "ft-week", x: X(t), y: H - B + 18, "text-anchor": "middle" }, m === 0 ? "Jan " + y : MONTHS[m]));
+    }
+    const rule = s(doc, "line", { y1: T, y2: H - B, stroke: "#8b96a3", "stroke-dasharray": "3 3", visibility: "hidden" });
+    svg.append(rule);
+    series.forEach((x) => segments(x.pts).forEach((run) => {
+      svg.append(s(doc, "path", { d: path(run.map((p) => [X(p.t), Y(p.pct)])), fill: "none", stroke: COLORS[x.key], "stroke-width": 2.25, "stroke-linejoin": "round" }));
+    }));
+    const ends = series.map((x) => ({ x, p: x.pts[x.pts.length - 1] })).map((e) => ({ ...e, ly: Y(e.p.pct) }));
+    if (ends.length === 2 && Math.abs(ends[0].ly - ends[1].ly) < 16) {
+      const mid = (ends[0].ly + ends[1].ly) / 2, up = ends[0].ly <= ends[1].ly ? 0 : 1;
+      ends[up].ly = mid - 8; ends[1 - up].ly = mid + 8;
+    }
+    ends.forEach((e) => {
+      svg.append(s(doc, "circle", { cx: X(e.p.t), cy: Y(e.p.pct), r: 4.5, fill: COLORS[e.x.key], stroke: "#ffffff", "stroke-width": 2 }));
+      svg.append(s(doc, "text", { class: "ft-end", x: X(e.p.t) + 9, y: e.ly, dy: "0.32em" }, e.p.pct.toFixed(1) + "%"));
+    });
+    const dots = s(doc, "g");
+    svg.append(dots);
+    const hit = s(doc, "rect", { x: L, y: T, width: W - L - R, height: H - T - B, fill: "transparent" });
+    svg.append(hit);
+    box.replaceChildren(svg);
+    const tip = tooltip(doc, box);
+    const weeks = [...new Set(all.map((p) => p.week))].sort();
+    hit.addEventListener("pointermove", (ev) => {
+      const r = svg.getBoundingClientRect();
+      const t = t0 + ((((ev.clientX - r.left) / r.width) * W - L) / (W - L - R)) * (t1 - t0);
+      const wk = weeks.reduce((a, b) => (Math.abs(isoMonday(b) - t) < Math.abs(isoMonday(a) - t) ? b : a));
+      const tw = isoMonday(wk);
+      const hits = series.map((x) => ({ x, p: x.pts.find((p) => p.week === wk) })).filter((e) => e.p);
+      rule.setAttribute("x1", X(tw)); rule.setAttribute("x2", X(tw)); rule.setAttribute("visibility", "visible");
+      dots.replaceChildren(...hits.map((e) => s(doc, "circle", { cx: X(tw), cy: Y(e.p.pct), r: 4, fill: COLORS[e.x.key], stroke: "#ffffff", "stroke-width": 2 })));
+      tip.show(["Week " + weekNo(wk) + ", " + weekParts(wk)[0],
+        ...series.map((x) => { const p = x.pts.find((q) => q.week === wk); return x.name + ": " + (p ? p.pct.toFixed(1) + "% of " + int(p.n) + " swabs" : "no result"); })],
+        X(tw) / W, X(tw) > W * 0.6);
+    });
+    hit.addEventListener("pointerleave", () => { tip.hide(); rule.setAttribute("visibility", "hidden"); dots.replaceChildren(); });
+  }
+
+  function renderSubtypes(doc, data) {
+    doc.getElementById("ft-subtypes").replaceChildren(...subtypeRows(data).map((row) => {
+      const wrap = h(doc, "div", { class: "ft-sub-row" });
+      const head = h(doc, "div", { class: "ft-sub-head" });
+      const name = h(doc, "strong");
+      name.append(h(doc, "span", { class: "ft-swatch " + (row.country === "France" ? "ft-swatch-fr" : "ft-swatch-ch") }), doc.createTextNode(row.country));
+      head.append(name, h(doc, "span", { class: "ft-sub-total" }, int(row.total) + " positive swabs since week 40 of " + row.from.slice(0, 4)));
+      wrap.append(head);
+      if (!row.total) {
+        wrap.append(h(doc, "p", { class: "ft-note" }, "No positive swabs yet this season."));
+        return wrap;
+      }
+      const stack = h(doc, "div", { class: "ft-stack", role: "img",
+        "aria-label": row.country + ": " + row.segs.map((g) => g.name + " " + g.share + "%").join(", ") });
+      row.segs.forEach((g) => {
+        const seg = h(doc, "span", { class: "ft-seg", title: g.name + ": " + int(g.n) + " swabs, " + g.share.toFixed(1) + "%" });
+        seg.style.flex = g.n + " 1 0px";
+        seg.style.background = SUBTYPE_COLORS[g.key];
+        stack.append(seg);
+      });
+      wrap.append(stack, h(doc, "p", { class: "ft-sub-counts" }, row.counts));
+      return wrap;
+    }));
+  }
+
+  function renderLabs(doc, data) {
+    renderPositivity(doc, data);
+    renderSubtypes(doc, data);
+  }
+
   function start(doc) {
     const get = (url) => fetch(url, { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error(url + ": HTTP " + r.status); return r.json(); });
     Promise.all([get("data/flu.json"), get("map.json")])
@@ -483,7 +620,7 @@ var FluTracker = (function () {
   return {
     weekParts, weeksIn, seasonStart, seasonLabel, seasonIndex, seasons, change, direction, headline,
     dominant, summary, classBreaks, classOf, weekNo, SUBTYPE_NAMES, changeChip, cardRows, asOf, start,
-    legendLabels, ranked, weeksText, placeInfo,
+    legendLabels, ranked, weeksText, placeInfo, isoMonday, positivitySeries, segments, subtypeRows,
   };
 })();
 
