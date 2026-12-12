@@ -8,7 +8,7 @@ fails=0
 run_case() { # name expect(pass|fail) file content [grep-for-in-output]
   local name=$1 expect=$2 file=$3 content=$4 needle=${5:-}
   local tmp; tmp=$(mktemp -d)
-  ( cd "$tmp" && git init -q && mkdir -p "$(dirname "$file")" && printf '%s\n' "$content" > "$file" && git add "$file" )
+  ( cd "$tmp" && git init -q && mkdir -p "$(dirname "$file")" && printf '%s\n' "$content" > "$file" && git add "$file" && echo 'zz-no-such-term-zz' > denylist.txt )
   local out rc
   out=$(cd "$tmp" && DENYLIST="$tmp/denylist.txt" bash "$script" 2>&1); rc=$?
   rm -rf "$tmp"
@@ -32,6 +32,11 @@ run_case placeholder_ok    pass compose.yml        'POSTGRES_PASSWORD=${POSTGRES
 PAD=$(printf "%1100s" "" | tr " " x)   # minified bundles are very long single lines
 run_case minified_lib       pass vendor.js          "var a={accessToken:e._mapboxAccessToken};$PAD"
 run_case minified_with_ghp  fail vendor.js          "var t='ghp_abcdefghijklmnopqrstuvwxyz12';$PAD" 'vendor.js'
+
+# no denylist: the guard refuses rather than silently skipping the private-term check
+tmp=$(mktemp -d); ( cd "$tmp" && git init -q && echo 'Hello' > a.md && git add a.md )
+out=$(cd "$tmp" && DENYLIST="$tmp/missing.txt" bash "$script" 2>&1) && { echo "FAIL missing_denylist (commit allowed)"; fails=$((fails+1)); } || { grep -qi denylist <<<"$out" && echo "PASS missing_denylist" || { echo "FAIL missing_denylist ($out)"; fails=$((fails+1)); }; }
+rm -rf "$tmp"
 
 # denylist: a forbidden word in staged content is rejected
 tmp=$(mktemp -d); ( cd "$tmp" && git init -q && echo 'I worked at Acmecorp' > a.md && git add a.md && echo 'acmecorp' > deny.txt )

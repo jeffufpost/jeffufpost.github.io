@@ -2,11 +2,15 @@
 # Pre-commit guard: refuse to commit secrets or forbidden strings.
 # Scans the names and the added lines of everything staged.
 # Install locally with:  printf '#!/bin/sh\nexec bash scripts/check-secrets.sh\n' > .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
-# Optional denylist (one fixed string per line, kept OUTSIDE the repo):
+# Required denylist of private terms (one fixed string per line, kept OUTSIDE the repo):
 #   DENYLIST=/path/to/denylist.txt, default ~/.config/site-checks/denylist.txt
+# Without it every commit is refused, so the private-term check can never be skipped silently.
 set -u
 denylist=${DENYLIST:-${XDG_CONFIG_HOME:-$HOME/.config}/site-checks/denylist.txt}
 problems=()
+if [ ! -s "$denylist" ]; then
+  problems+=("denylist not found at $denylist: restore it (one private term per line) or set DENYLIST")
+fi
 
 name_re='(^|/)\.env|\.pem$|\.key$|\.p12$|(^|/)id_(rsa|ed25519)'
 while IFS= read -r f; do

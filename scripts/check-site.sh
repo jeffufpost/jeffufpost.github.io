@@ -29,7 +29,7 @@ check_renders() {
 }
 
 check_denylist() {
-  if [ ! -s "$DENYLIST" ]; then echo "SKIP $CURRENT (no denylist at $DENYLIST)"; return; fi
+  if [ ! -s "$DENYLIST" ]; then fail "no denylist at $DENYLIST: restore it (one private term per line) or set DENYLIST"; return; fi
   local hits
   hits=$(grep -rliF -f <(grep -v '^[[:space:]]*$' "$DENYLIST") . \
          --exclude-dir=.git --exclude-dir=_site-dev --exclude-dir=.quarto --exclude-dir=site_libs 2>/dev/null)

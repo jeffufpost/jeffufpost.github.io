@@ -32,4 +32,6 @@ Install the pre-commit guard once per clone:
 printf '#!/bin/sh\nexec bash scripts/check-secrets.sh\n' > .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
 ```
 
+The guard and `check-site.sh` also need a private denylist (one term per line, kept outside the repo) at `~/.config/site-checks/denylist.txt`, or wherever `DENYLIST` points. Without it both refuse to pass.
+
 Never commit `.env` files, keys, tokens, passwords or real internal hostnames. Sanitise any config quoted in a post.
